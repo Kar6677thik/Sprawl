@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absolute, toEdges, toNodes } from "./flow";
+import { absolute, bundles, toBundleEdges, toEdges, toNodes } from "./flow";
 import { card, documentOf, edge, region } from "./fixtures";
 
 const doc = documentOf({
@@ -52,5 +52,36 @@ describe("absolute", () => {
   it("adds up parent offsets", () => {
     expect(absolute(doc, "cd_00000001")).toEqual({ x: 100 + 24 + 24, y: 200 + 152 + 48, w: 280, h: 88 });
     expect(absolute(doc, "cd_00000002")).toEqual({ x: -500, y: 10, w: 280, h: 88 });
+  });
+});
+
+describe("bundles", () => {
+  const map = documentOf({
+    regions: [region("rg_a"), region("rg_b"), region("rg_b2", { parentId: "rg_b" })],
+    cards: [card("cd_a1", "rg_a"), card("cd_a2", "rg_a"), card("cd_b1", "rg_b"), card("cd_b2", "rg_b2"), card("cd_loose", null)],
+    connections: [
+      edge("cx_1", "cd_a1", "cd_b1", { kind: "leads-to", label: "charge" }),
+      edge("cx_2", "cd_a2", "cd_b2", { kind: "leads-to", label: "charge" }),
+      edge("cx_3", "cd_b1", "cd_a1", { kind: "depends-on", label: "refund" }),
+      edge("cx_4", "cd_a1", "cd_a2", { kind: "leads-to" }), // inside one region: not on the map
+      edge("cx_5", "cd_loose", "cd_b2", { kind: "relates" }),
+    ],
+  });
+
+  it("lifts each end to its top-level region and merges, counting each direction", () => {
+    const result = bundles(map);
+    expect(result).toHaveLength(2);
+    const ab = result.find((b) => b.source === "rg_a" && b.target === "rg_b")!;
+    expect(ab).toMatchObject({ forward: 2, backward: 1, plain: 0, labels: ["charge", "refund"] });
+    const loose = result.find((b) => b.source === "cd_loose")!;
+    expect(loose).toMatchObject({ target: "rg_b", plain: 1 });
+  });
+
+  it("draws only zoomed out, with arrows for each direction present", () => {
+    expect(toBundleEdges(map, "mid")).toEqual([]);
+    const ab = toBundleEdges(map, "far").find((e) => e.source === "rg_a")!;
+    expect(ab.markerEnd).toBeDefined();
+    expect(ab.markerStart).toBeDefined();
+    expect(ab.data).toMatchObject({ total: 3 });
   });
 });

@@ -184,3 +184,77 @@ export function absolute(doc: CanvasDocument, id: string): { x: number; y: numbe
   }
   return { x, y, w: item.w, h: item.h };
 }
+
+/** Edge ids for the zoomed-out map's bundles: many connections between two regions drawn as one weighted line. */
+export const BUNDLE_EDGE_PREFIX = "bx:";
+
+export interface Bundle {
+  /** Visible ends on the map: top-level regions, or cards and regions that sit loose on the canvas. */
+  source: string;
+  target: string;
+  /** Connections running each way (source → target, target → source), and those with no direction. */
+  forward: number;
+  backward: number;
+  plain: number;
+  /** Distinct labels, most common first. */
+  labels: string[];
+}
+
+/**
+ * Zoomed out, cards inside regions are not nodes, so their connections have nothing to attach to. Lift each end to the
+ * top-level region that holds it and merge the connections between the same two regions into one bundle: the map then
+ * shows how the parts depend on each other (the C4 container view), weighted by how much runs between them.
+ */
+export function bundles(doc: Pick<CanvasDocument, "regions" | "cards" | "connections">): Bundle[] {
+  const regions = new Map(doc.regions.map((r) => [r.id, r]));
+  const topOf = (regionId: string | null): string | null => {
+    let top: string | null = null;
+    for (let id = regionId; id; id = regions.get(id)?.parentId ?? null) top = id;
+    return top;
+  };
+  const visible = new Map<string, string>();
+  for (const card of doc.cards) visible.set(card.id, topOf(card.regionId) ?? card.id);
+  for (const region of doc.regions) visible.set(region.id, topOf(region.id) ?? region.id);
+  const merged = new Map<string, Bundle & { counts: Map<string, number> }>();
+  for (const connection of doc.connections) {
+    const a = visible.get(connection.sourceId), b = visible.get(connection.targetId);
+    if (!a || !b || a === b) continue;
+    // Both ends already visible: the connection draws itself.
+    if (a === connection.sourceId && b === connection.targetId) continue;
+    const [source, target] = a < b ? [a, b] : [b, a];
+    const key = `${source}>${target}`;
+    const bundle = merged.get(key) ?? { source, target, forward: 0, backward: 0, plain: 0, labels: [], counts: new Map<string, number>() };
+    const ends = connection.ends ?? (DIRECTIONAL.has(connection.kind) ? "end" : "none");
+    const along = a === source;
+    if (ends === "none" || ends === "both") bundle.plain++;
+    else if ((ends === "end") === along) bundle.forward++;
+    else bundle.backward++;
+    const label = connection.label?.trim();
+    if (label) bundle.counts.set(label, (bundle.counts.get(label) ?? 0) + 1);
+    merged.set(key, bundle);
+  }
+  return [...merged.values()].map(({ counts, ...bundle }) => ({
+    ...bundle,
+    labels: [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([label]) => label),
+  }));
+}
+
+export function toBundleEdges(doc: Pick<CanvasDocument, "regions" | "cards" | "connections">, level: ZoomLevel): Edge[] {
+  if (level !== "far") return [];
+  return bundles(doc).map((bundle) => {
+    const total = bundle.forward + bundle.backward + bundle.plain;
+    return {
+      id: `${BUNDLE_EDGE_PREFIX}${bundle.source}:${bundle.target}`,
+      source: bundle.source,
+      target: bundle.target,
+      type: "bundle",
+      className: "edge-bundle",
+      ...(bundle.forward ? { markerEnd: ARROW } : {}),
+      ...(bundle.backward ? { markerStart: ARROW } : {}),
+      data: { total, labels: bundle.labels },
+      zIndex: 2,
+      selectable: false,
+      focusable: false,
+    };
+  });
+}

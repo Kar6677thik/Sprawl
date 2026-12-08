@@ -481,3 +481,17 @@ input::placeholder { color: var(--text-faint); }
   .intro h2 { font-size: 22px; }
   .intro-keys { display: none; }
 }
+
+/* The zoomed-out map's bundles: connections between regions merged into one weighted line with a count. */
+.flow .edge-bundle .react-flow__edge-path { stroke: var(--text-muted); opacity: 0.55; stroke-linecap: round; }
+.flow .edge-bundle:hover .react-flow__edge-path { opacity: 0.9; }
+.bundle-count {
+  position: absolute; pointer-events: all; cursor: zoom-in;
+  font: 600 calc(12px / max(var(--sprawl-zoom, 1), 0.05)) / 1 var(--font);
+  padding: calc(3px / max(var(--sprawl-zoom, 1), 0.05)) calc(7px / max(var(--sprawl-zoom, 1), 0.05));
+  border-radius: 999px; border: calc(1px / max(var(--sprawl-zoom, 1), 0.05)) solid var(--border);
+  background: var(--surface); color: var(--text); white-space: nowrap; max-width: calc(220px / max(var(--sprawl-zoom, 1), 0.05));
+  overflow: hidden; text-overflow: ellipsis;
+}
+.bundle-count:hover { border-color: var(--accent); color: var(--accent); }
+.bundle-count:focus-visible { outline: calc(2px / max(var(--sprawl-zoom, 1), 0.05)) solid var(--accent); }

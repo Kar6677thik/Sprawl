@@ -281,3 +281,28 @@ button.small { padding: 2px 8px; font-size: 12px; }
 .desk-empty { margin: 0; color: var(--text-faint); }
 .desk-foot { display: flex; justify-content: space-between; padding: 14px 20px; }
 .desk-foot button { font-size: 16px; padding: 10px 18px; }
+
+/* The legend: the diagram's own key, top left, out of the caption's and the player's way. */
+.legend {
+  position: absolute; top: 12px; left: 12px; z-index: 6; max-width: 280px;
+  background: color-mix(in oklch, var(--surface) 94%, transparent); backdrop-filter: blur(6px);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-sm, 0 1px 3px rgb(0 0 0 / 0.08));
+  font-size: 12px; color: var(--text);
+}
+.legend-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px; border: 0; background: none;
+  font: 600 12px/1.2 var(--font); color: var(--text); cursor: pointer; text-align: left;
+}
+.legend-head::after { content: "▾"; margin-left: auto; color: var(--text-muted); transition: transform 150ms; }
+.legend:not(.is-open) .legend-head::after { transform: rotate(-90deg); }
+.legend-count { font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.legend-list { list-style: none; margin: 0; padding: 2px 10px 8px; display: grid; gap: 6px; }
+.legend-row { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; }
+.legend-swatch { display: grid; place-items: center; height: 20px; }
+.legend-shape > * { fill: var(--surface); stroke: var(--text-muted); stroke-width: 1.25; }
+.legend-line line { stroke: var(--text-muted); }
+.legend-dot { width: 11px; height: 11px; border-radius: 50%; }
+.legend-text { display: flex; flex-direction: column; min-width: 0; }
+.legend-label { font-weight: 500; }
+.legend-examples { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .legend { max-width: 60vw; } .legend:not(.is-open) { opacity: 0.9; } }

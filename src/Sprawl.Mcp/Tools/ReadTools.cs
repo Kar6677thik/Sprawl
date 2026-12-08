@@ -131,7 +131,8 @@ public sealed class ReadTools(SprawlApiClient api, ToolExecutor executor, WebLin
     [Authorize(Policy = "scope:canvas.read")]
     [Description("Structural analysis of a canvas. gaps: pairs of regions that share vocabulary but have no connection or link between them (where a bridging idea " +
         "or question is probably missing; shared terms say what they have in common). orphans: cards with no connection or link. danglingLinks: [[targets]] " +
-        "with no card yet (cards worth writing). Also open questions, contradictions, hubs (most connected cards) and #tag counts. " +
+        "with no card yet (cards worth writing). diagramIssues: diagram arrows with no label or a vague one (\"uses\", \"calls\"); relabel them with what they carry " +
+        "(a request, an event or data). Also open questions, contradictions, hubs (most connected cards) and #tag counts. " +
         "Use it to decide what to add next, then act with `add_to_canvas`.")]
     public Task<McpResult<CanvasInsights>> AnalyzeCanvas(
         [Description("The canvas id (cv_…).")] string canvasId,

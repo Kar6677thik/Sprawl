@@ -384,6 +384,15 @@ export interface CanvasInsights {
   contradictions: { connectionId: string; fromId: string; fromTitle: string; toId: string; toTitle: string; label: string | null }[];
   hubs: { card: CardRef; degree: number }[];
   tags: { tag: string; count: number }[];
+  /** Diagram arrows that do not say what they carry: no label, or a vague one ("uses", "calls"). Older servers omit it. */
+  diagramIssues?: DiagramIssue[];
+}
+
+export interface DiagramIssue {
+  code: "unlabelled" | "vague";
+  regionId: string;
+  regionTitle: string;
+  connection: { connectionId: string; fromId: string; fromTitle: string; toId: string; toTitle: string; label: string | null };
 }
 
 /** A read-only share link to a canvas or one region. Its token is shown once, in `CreatedShare.url`. */

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef } from "react";
-import { BaseEdge, getBezierPath, getSmoothStepPath, Position, useInternalNode, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, Position, useInternalNode, useReactFlow, type EdgeProps } from "@xyflow/react";
 import { curvedPath, floatingEndpoints, type Rect, type Side } from "./geometry";
 import { roundedPath } from "./route";
 import { RouteContext } from "./routing";
@@ -119,4 +119,56 @@ function sideMiddle(r: Rect, side: Side): { x: number; y: number } {
   }
 }
 
-export const edgeTypes = { floating: FloatingEdge };
+/**
+ * The zoomed-out map's bundle: every connection between two regions as one line whose weight grows with their number, and
+ * a count that zooms to the pair. Line and count are sized against the zoom, so they read the same at any distance.
+ */
+export function BundleEdge({ id, source, target, markerEnd, markerStart, data }: EdgeProps) {
+  const from = useInternalNode(source);
+  const to = useInternalNode(target);
+  const flow = useReactFlow();
+  if (!from || !to || from.hidden || to.hidden) return null;
+  const rect = (node: NonNullable<typeof from>): Rect => ({
+    x: node.internals.positionAbsolute.x,
+    y: node.internals.positionAbsolute.y,
+    w: node.measured.width ?? node.width ?? 0,
+    h: node.measured.height ?? node.height ?? 0,
+  });
+  const f = floatingEndpoints(rect(from), rect(to));
+  const [path, labelX, labelY] = getBezierPath({
+    sourceX: f.sx, sourceY: f.sy, sourcePosition: POSITION[f.sourceSide],
+    targetX: f.tx, targetY: f.ty, targetPosition: POSITION[f.targetSide],
+  });
+  const total = Number(data?.["total"] ?? 1);
+  const labels = (data?.["labels"] as string[] | undefined) ?? [];
+  const summary = labels.length ? `${labels.slice(0, 4).join(", ")}${labels.length > 4 ? ` and ${labels.length - 4} more` : ""}` : "";
+  const title = `${total} connection${total === 1 ? "" : "s"}${summary ? `: ${summary}` : ""}. Click to look closer.`;
+  // Weight on a log scale: 1 → 1.5px, 2 → 2.5px, 4 → 3.5px, 8 → 4.5px, as seen on screen.
+  const weight = 1.5 + Math.log2(total);
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        {...(markerEnd ? { markerEnd } : {})}
+        {...(markerStart ? { markerStart } : {})}
+        style={{ strokeWidth: `calc(${weight}px / max(var(--sprawl-zoom, 1), 0.05))` }}
+        interactionWidth={0}
+      />
+      <EdgeLabelRenderer>
+        <button
+          type="button"
+          className="bundle-count nodrag nopan"
+          style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          title={title}
+          aria-label={title}
+          onClick={() => void flow.fitView({ nodes: [{ id: source }, { id: target }], padding: 0.15, duration: 400, maxZoom: 0.6 })}
+        >
+          {labels.length === 1 && total === 1 ? labels[0] : total}
+        </button>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+export const edgeTypes = { floating: FloatingEdge, bundle: BundleEdge };

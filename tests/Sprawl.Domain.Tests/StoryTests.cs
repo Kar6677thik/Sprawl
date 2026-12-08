@@ -73,4 +73,21 @@ public sealed class StoryTests
         Assert.Null(open.Steps[0].Notes);
         Assert.Equal("Owner only", canvas.State.Walkthroughs.Values.Single(w => w.Title == "Open").Steps[0].Notes);
     }
+
+    [Fact]
+    public void Insights_flag_diagram_arrows_that_do_not_say_what_they_carry()
+    {
+        var canvas = new Sandbox();
+        canvas.Run(Mcp, new AddDiagramIntent("Reads", "flowchart LR\n  web[Browser] -->|GET /orders| api[API]\n  api -->|uses| db[(Database)]\n  api --> cache[(Cache)]", "d"));
+        canvas.Run(Mcp, new AddDiagramIntent("Loop", "flowchart LR\n  a[Load] --> b[Latency]", "l"));
+        canvas.Run(Mcp, new AddCardIntent(CardKinds.Note, "Plain", "Notes"), new AddCardIntent(CardKinds.Note, "Other", "Notes"));
+        canvas.Run(Mcp, new ConnectIntent(canvas.Card("Plain").Id, canvas.Card("Other").Id));
+
+        var issues = new Insights(canvas.State).Analyze(canvas.State.Meta!.Id, 1).DiagramIssues;
+
+        // Both diagrams are flows; plain cards outside diagrams are not judged.
+        Assert.Equal([("vague", "API", "Database"), ("unlabelled", "API", "Cache"), ("unlabelled", "Load", "Latency")],
+            issues.Select(i => (i.Code, i.Connection.FromTitle, i.Connection.ToTitle)));
+        Assert.All(issues.Take(2), i => Assert.Equal("Reads", i.RegionTitle));
+    }
 }

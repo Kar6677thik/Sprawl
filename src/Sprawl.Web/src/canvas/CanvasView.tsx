@@ -8,7 +8,7 @@ import { Palette, type PaletteEntry, type PaletteMode } from "../palette/Palette
 import { CardPanel } from "./CardPanel";
 import { Composer, type ComposerMode } from "./Composer";
 import { edgeTypes } from "./edges";
-import { absolute, diagramMembers, LINK_EDGE_PREFIX, loopMembers, toEdges, toLinkEdges, toNodes, type SprawlNode } from "./flow";
+import { absolute, diagramMembers, LINK_EDGE_PREFIX, loopMembers, toBundleEdges, toEdges, toLinkEdges, toNodes, type SprawlNode } from "./flow";
 import { loopBadges } from "./loops";
 import { ShareDialog } from "./ShareDialog";
 import { MermaidDialog, type MermaidDraft } from "./MermaidDialog";
@@ -26,6 +26,8 @@ import { warmTidy } from "./tidy";
 import { WidgetUrlContext, DetailContext, LoopContext, MarkContext, nodeTypes, WalkthroughContext, ZoomLevelContext } from "./nodes";
 import { Player, type Box } from "./Player";
 import { Intro } from "./Intro";
+import { Legend } from "./Legend";
+import { legendFor } from "./legendEntries";
 import { PresenterWindow } from "./PresenterWindow";
 import { litFor, marksOf, walkthroughsOf } from "./walkthrough";
 import { arrivingAt, cameraMs, cuesFor, dwellMs, expressive, hiddenAt, playSteps, recapNumbers, stepFromUrl, touchedBy, withStep, type PlayStep } from "./story";
@@ -122,7 +124,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
   const looped = useMemo(() => loopMembers(doc), [doc]);
   const badges = useMemo(() => loopBadges(doc), [doc]);
   const routes = useMemo(() => diagramRoutes(doc), [doc]);
-  const edges = useMemo(() => [...toEdges(doc.connections, level, members, looped), ...toLinkEdges(textLinks, doc.connections, level)], [doc.connections, level, looped, members, textLinks]);
+  const edges = useMemo(() => [...toEdges(doc.connections, level, members, looped), ...toLinkEdges(textLinks, doc.connections, level), ...toBundleEdges(doc, level)], [doc, level, looped, members, textLinks]);
 
   /** Dragging from one node's port to another connects them: an arrow inside a diagram, a plain relation elsewhere. */
   const onConnect = useCallback((link: FlowConnection) => {
@@ -353,6 +355,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
     // Selecting a card, its own region (a group too) or its top-level region brings the connection back.
     const inside = (id: string, region: string | null) => !!region && (id === region || cards.get(id)?.regionId === region || top(id) === region);
     return edges.map((edge) => {
+      if (edge.type === "bundle") return edge;
       const [a, b] = [top(edge.source), top(edge.target)];
       if (!a || !b || a === b) return edge;
       const active = [...picked].some((id) => id === edge.source || id === edge.target || inside(edge.source, id) || inside(edge.target, id));
@@ -541,6 +544,29 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
   // or zoom stops following; the presenter's next step brings everyone back (Miro's lock-back-in).
   const presenter = useLivePublisher(doc.meta.id);
   const [laser, setLaser] = useState(false);
+  // The legend shows itself where people read rather than edit (a walkthrough, present mode, a share link); K opens it anywhere.
+  const [legendOpen, setLegendOpen] = useState(() => localStorage.getItem("sprawl.legend") !== "0");
+  const [legendAsked, setLegendAsked] = useState(false);
+  const reading = !!walking || readOnly || presenting !== null;
+  // Reading, K folds the legend; editing, K brings it up open or puts it away.
+  const toggleLegend = useCallback(() => {
+    if (!reading) { setLegendAsked((asked) => !asked); setLegendOpen(true); return; }
+    setLegendOpen((open) => { localStorage.setItem("sprawl.legend", open ? "0" : "1"); return !open; });
+  }, [reading]);
+  const legendScope = useMemo(() => {
+    if (!lit) return null;
+    const byId = new Map(doc.regions.map((r) => [r.id, r]));
+    const regionOf = new Map(doc.cards.map((c) => [c.id, c.regionId]));
+    const scope = new Set<string>();
+    for (const id of lit.nodes) {
+      let top: string | null = null;
+      for (let r = byId.has(id) ? id : regionOf.get(id) ?? null; r; r = byId.get(r)?.parentId ?? null) top = r;
+      if (top) scope.add(top);
+    }
+    return scope;
+  }, [doc.cards, doc.regions, lit]);
+  const legend = useMemo(() => legendFor(doc, legendScope, marks), [doc, legendScope, marks]);
+  const legendShown = reading || legendAsked;
   const [desk, setDesk] = useState(false);
   const closeDesk = useCallback(() => setDesk(false), []);
   const remote = useLiveViewer(readOnly ? follow ?? null : null);
@@ -698,6 +724,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
     { id: "fit", group: "Actions", label: "Fit canvas", keys: "⇧F", run: () => void flow.fitView({ duration: 300, padding: 0.1 }) },
     { id: "zoom-map", group: "Actions", label: "Zoom: map", keys: "1", run: () => void flow.zoomTo(LEVEL_ZOOM.far, { duration: 250 }) },
     { id: "zoom-titles", group: "Actions", label: "Zoom: titles", keys: "2", run: () => void flow.zoomTo(LEVEL_ZOOM.mid, { duration: 250 }) },
+    { id: "legend", group: "Actions", label: legendOpen ? "Hide the legend" : "Show the legend", keys: "K", run: toggleLegend },
     { id: "zoom-bodies", group: "Actions", label: "Zoom: bodies", keys: "3", run: () => void flow.zoomTo(LEVEL_ZOOM.near, { duration: 250 }) },
     { id: "undo", group: "Actions", label: "Undo", keys: "Ctrl Z", run: () => void canvas.undo() },
     { id: "redo", group: "Actions", label: "Redo", keys: "Ctrl ⇧Z", run: () => void canvas.redo() },
@@ -785,7 +812,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
         if (moves[key] !== undefined) { event.preventDefault(); present(presenting + moves[key]!); return; }
       }
       // Read-only: zoom (1-3), fit and focus, present, walkthroughs, quiz and help. Nothing that writes or opens an editor.
-      if (readOnly && (mod || !["1", "2", "3", "F", "f", "p", "q", "w", "?", "Escape"].includes(key))) return;
+      if (readOnly && (mod || !["1", "2", "3", "F", "f", "k", "p", "q", "w", "?", "Escape"].includes(key))) return;
       if (mod && key.toLowerCase() === "k") { event.preventDefault(); setPaletteQuery(""); setPalette((open) => (open ? null : "all")); return; }
       if (mod && event.shiftKey && key.toLowerCase() === "f") { event.preventDefault(); openPalette("global"); return; }
       // Keys typed into a field are text, not shortcuts. (The target is not always an element, e.g. the window.)
@@ -812,6 +839,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
         case "m": event.preventDefault(); { const near = selectedRegion(); setMermaidDraft({ title: "", mermaid: "", replace: false, ...(near && !near.parentId ? { near: near.id } : {}) }); } return;
         case "d": setInk({ tint: null, width: 2 }); return;
         case "l": setLaser((on) => !on); return;
+        case "k": toggleLegend(); return;
         case "I": event.preventDefault(); setComposing(CAPTURE); return;
         case "r": setPanel((p) => (p?.kind === "review" ? null : { kind: "review" })); return;
         case "i": setPanel((p) => (p?.kind === "insights" ? null : { kind: "insights" })); return;
@@ -913,6 +941,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
             <button type="button" className="quiet small" onClick={() => setQuiz(null)}>Done <kbd>Esc</kbd></button>
           </div>
         )}
+        {legendShown && !introOpen && <Legend entries={legend} open={legendOpen} onToggle={toggleLegend} />}
         {introOpen && !walking && walkthroughs.length > 0 && (
           <Intro doc={doc} walkthroughs={walkthroughs} onStart={startTour} onClose={() => setIntroOpen(false)} />
         )}

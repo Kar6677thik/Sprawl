@@ -116,7 +116,40 @@ public sealed class Insights
             .Select(g => new TagCount(g.Key, g.Count())).OrderByDescending(t => t.Count).ThenBy(t => t.Tag, StringComparer.Ordinal);
 
         return new(canvasId, version, state.Cards.Count, state.Regions.Count, state.Connections.Count, textLinks, Gaps(),
-            [.. orphans.Take(MaxListed)], [.. dangling.Take(MaxListed)], [.. questions.Take(MaxListed)], [.. contradictions.Take(MaxListed)], [.. hubs], [.. tagCounts.Take(MaxListed)]);
+            [.. orphans.Take(MaxListed)], [.. dangling.Take(MaxListed)], [.. questions.Take(MaxListed)], [.. contradictions.Take(MaxListed)], [.. hubs], [.. tagCounts.Take(MaxListed)],
+            [.. DiagramIssues().Take(MaxListed)]);
+    }
+
+    /// <summary>Labels that name a relationship without saying what moves along it.</summary>
+    public static readonly IReadOnlySet<string> VagueLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "uses", "use", "calls", "call", "talks to", "connects", "connects to", "sends", "send", "data", "request", "requests",
+        "interacts", "interacts with", "communicates", "communicates with", "relates", "related", "depends on", "goes to", "to", "via",
+        "api", "http", "link", "flow", "->", "-->", "→",
+    };
+
+    /// <summary>
+    /// Arrows inside flow diagrams that do not say what they carry. Causal-loop diagrams are skipped: their arrows carry a
+    /// polarity, not a message.
+    /// </summary>
+    public IEnumerable<DiagramIssue> DiagramIssues()
+    {
+        string? FlowOf(string? regionId)
+        {
+            for (var id = regionId; id is not null && state.Regions.TryGetValue(id, out var region); id = region.ParentId)
+                if (region.Layout is RegionLayouts.FlowDown or RegionLayouts.FlowRight) return region.Id;
+            return null;
+        }
+        string? RegionOf(string id) => state.Cards.TryGetValue(id, out var card) ? card.RegionId : state.Regions.TryGetValue(id, out var r) ? r.ParentId ?? r.Id : null;
+        foreach (var c in state.Connections.Values.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id, StringComparer.Ordinal))
+        {
+            var flow = FlowOf(RegionOf(c.SourceId));
+            if (flow is null || flow != FlowOf(RegionOf(c.TargetId))) continue;
+            var label = c.Label?.Trim();
+            var code = string.IsNullOrEmpty(label) ? "unlabelled" : VagueLabels.Contains(label) ? "vague" : null;
+            if (code is null) continue;
+            yield return new(code, flow, state.Regions[flow].Title, new(c.Id, c.SourceId, TitleOf(c.SourceId), c.TargetId, TitleOf(c.TargetId), c.Label));
+        }
     }
 
     /// <summary>

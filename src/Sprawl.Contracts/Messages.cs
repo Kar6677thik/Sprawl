@@ -153,7 +153,14 @@ public sealed record CanvasInsights(
     IReadOnlyList<CardRef> OpenQuestions,
     IReadOnlyList<EdgeRef> Contradictions,
     IReadOnlyList<Hub> Hubs,
-    IReadOnlyList<TagCount> Tags);
+    IReadOnlyList<TagCount> Tags,
+    IReadOnlyList<DiagramIssue> DiagramIssues);
+
+/// <summary>
+/// A diagram arrow a reader cannot follow: <c>unlabelled</c> (no label says what flows) or <c>vague</c> (a label such as
+/// "uses" or "calls" that names no request, event or data). Every arrow on an architecture diagram should say what it carries.
+/// </summary>
+public sealed record DiagramIssue(string Code, string RegionId, string RegionTitle, EdgeRef Connection);
 
 public static class ReviewGrades
 {
