@@ -676,6 +676,7 @@ public sealed partial class BatchEngine
             }
             // Steps before the first named chapter still belong somewhere: they open the tour.
             if (chapters[0].Step != 0) chapters.Insert(0, new WalkthroughChapter("Introduction", 0));
+            if (chapters.Count > Limits.Chapters) throw SprawlException.Limit($"A walkthrough has at most {Limits.Chapters} chapters, counting the introduction added before the first one.");
         }
         var existing = state.Walkthroughs.Values.FirstOrDefault(w => w.RegionId == region.Id && Text.SameTitle(w.Title, title));
         if (existing is not null)

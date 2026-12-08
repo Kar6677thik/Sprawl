@@ -75,6 +75,23 @@ public sealed class StoryTests
     }
 
     [Fact]
+    public void A_share_keeps_gotos_only_to_walkthroughs_it_also_shares()
+    {
+        var canvas = new Sandbox();
+        canvas.Run(Mcp, new AddDiagramIntent("Reads", Flow, "d"), new AddRegionIntent("Private", "p"), new AddCardIntent("idea", "Secret plan", Region: "p"));
+        canvas.Run(Mcp,
+            new AddWalkthroughIntent("Private", "Hidden", [new WalkthroughStep("Shh.", ["Secret plan"])]),
+            new AddWalkthroughIntent("Reads", "Inner", [new WalkthroughStep("Inside.", ["API"])]));
+        canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Tour",
+            [new WalkthroughStep("See inside.", Goto: "Inner"), new WalkthroughStep("And the secret.", Goto: "Hidden")]));
+
+        var tour = ShareView.Filter(canvas.State, canvas.Region("Reads").Id).Walkthroughs.Values.Single(w => w.Title == "Tour");
+        Assert.Equal(canvas.State.Walkthroughs.Values.Single(w => w.Title == "Inner").Id, tour.Steps[0].Goto);
+        Assert.Null(tour.Steps[1].Goto);
+        Assert.Equal("And the secret.", tour.Steps[1].Text);
+    }
+
+    [Fact]
     public void Insights_flag_diagram_arrows_that_do_not_say_what_they_carry()
     {
         var canvas = new Sandbox();

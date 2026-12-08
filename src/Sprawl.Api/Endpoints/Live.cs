@@ -113,18 +113,19 @@ public static class Live
             try { next = await subscription.Reader.ReadAsync(wait.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
             catch (OperationCanceledException) { return; }
+            // The link must still open, however busy the presenter keeps the stream: checked once a minute, events or not.
+            if (DateTimeOffset.UtcNow - checkedAt > Recheck)
+            {
+                checkedAt = DateTimeOffset.UtcNow;
+                var again = await shares.Open(token, ct);
+                if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
+                scope = Scope.Of(again.Value.Document);
+            }
             if (next is null)
             {
-                // Quiet: keep the connection open, notice a presenter who has gone, and that the link still opens.
+                // Quiet: keep the connection open and notice a presenter who has gone.
                 if (lastSent.Live && hub.Current(canvasId) is null) { lastSent = new LiveState(Live: false); await Send(context, lastSent, ct); }
                 else await context.Response.WriteAsync(": ping\n\n", ct);
-                if (DateTimeOffset.UtcNow - checkedAt > Recheck)
-                {
-                    checkedAt = DateTimeOffset.UtcNow;
-                    var again = await shares.Open(token, ct);
-                    if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
-                    scope = Scope.Of(again.Value.Document);
-                }
                 await context.Response.Body.FlushAsync(ct);
                 continue;
             }

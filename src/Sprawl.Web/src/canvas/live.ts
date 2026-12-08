@@ -13,19 +13,24 @@ export function useLivePublisher(canvasId: string) {
   const [live, setLive] = useState(false);
   const [viewers, setViewers] = useState(0);
   const latest = useRef<LiveState | null>(null);
+  // Read by timers and cleanups that may outlive a stop: nothing is posted once the presentation has ended.
+  const liveRef = useRef(false);
   const sentAt = useRef(0);
   const timer = useRef<number | null>(null);
 
   const flush = useCallback(() => {
     timer.current = null;
     const state = latest.current;
-    if (!state) return;
+    if (!state || !liveRef.current) return;
     sentAt.current = Date.now();
     void api.goLive(canvasId, state).then((ack) => setViewers(ack.viewers), () => undefined);
   }, [canvasId]);
 
-  const publish = useCallback((state: Omit<LiveState, "live">) => {
-    latest.current = { ...state, live: true };
+  // Moments arrive in parts (the step and view from the canvas, the pointer from the laser): each part updates only its own
+  // fields, so a laser move never wipes the step viewers are on.
+  const publish = useCallback((state: Partial<Omit<LiveState, "live">>) => {
+    if (!liveRef.current) return;
+    latest.current = { ...(latest.current ?? {}), ...state, live: true } as LiveState;
     if (timer.current !== null) return;
     const wait = Math.max(0, THROTTLE_MS - (Date.now() - sentAt.current));
     timer.current = window.setTimeout(flush, wait);
@@ -39,8 +44,9 @@ export function useLivePublisher(canvasId: string) {
     return () => { window.clearInterval(beat); window.removeEventListener("pagehide", leave); };
   }, [canvasId, flush, live]);
 
-  const start = useCallback(() => { setLive(true); setViewers(0); }, []);
+  const start = useCallback(() => { liveRef.current = true; setLive(true); setViewers(0); }, []);
   const stop = useCallback(() => {
+    liveRef.current = false;
     setLive(false);
     latest.current = null;
     if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null; }

@@ -19,9 +19,9 @@ public sealed record PreviewText(string Title, string Description, Walkthrough? 
         return new(title, description, featured);
     }
 
-    /// <summary>The tour a viewer is offered first: one written with chapters, else the longest (the web app's Intro does the same).</summary>
+    /// <summary>The tour a viewer is offered first: most chapters, then most steps, then id (the web app's Intro uses the same order).</summary>
     public static Walkthrough? Pick(IReadOnlyList<Walkthrough> walkthroughs) =>
-        walkthroughs.FirstOrDefault(w => w.Chapters is { Count: > 0 }) ?? walkthroughs.OrderByDescending(w => w.Steps.Count).FirstOrDefault();
+        walkthroughs.OrderByDescending(w => w.Chapters?.Count ?? 0).ThenByDescending(w => w.Steps.Count).ThenBy(w => w.Id, StringComparer.Ordinal).FirstOrDefault();
 
     private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
 }
@@ -160,7 +160,7 @@ public static class SharePreview
         {
             var next = current.Length == 0 ? words[i] : $"{current} {words[i]}";
             if (font.MeasureText(next) <= width) { current = next; continue; }
-            if (current.Length > 0) lines.Add(current);
+            if (current.Length > 0) lines.Add(Fit(current, font, width));
             current = words[i];
             if (lines.Count == maxLines - 1)
             {

@@ -81,8 +81,9 @@ public static class Shares
             var (document, _) = await shares.Open(token, ct) ?? throw Closed();
             var text = PreviewText.For(document);
             var origin = Origin(options.Value);
-            var width = Math.Clamp(maxwidth ?? 960, 320, 1600);
-            var height = Math.Clamp(maxheight ?? width * 9 / 16, 240, 1200);
+            // Never larger than the consumer's maximums (oEmbed's rule); the floors apply only to our own defaults.
+            var width = maxwidth is > 0 ? Math.Min(maxwidth.Value, 1600) : 960;
+            var height = maxheight is > 0 ? Math.Min(maxheight.Value, width * 9 / 16) : width * 9 / 16;
             var common = new Dictionary<string, object>
             {
                 ["version"] = "1.0", ["title"] = text.Title, ["provider_name"] = "Sprawl", ["provider_url"] = origin,

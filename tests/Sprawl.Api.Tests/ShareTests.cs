@@ -273,6 +273,12 @@ public sealed class ShareTests : IDisposable
         Assert.Equal(tour.Id, reach.WalkthroughId);
         Assert.Equal([2, 1, 0], reach.Steps);
 
+        // A rewritten tour starts a fresh funnel.
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+            [new AddWalkthroughIntent("Public part", "Tour", [new WalkthroughStep("New one"), new WalkthroughStep("New two")], Replace: true)]), Api.Json);
+        var after = await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>();
+        Assert.Empty(Assert.Single(after).Reach ?? []);
+
         // Still the only write the share port takes.
         Assert.Equal(HttpStatusCode.NotFound, (await reader.PostAsync($"/api/v1/shared/{Token(share)}", null)).StatusCode);
     }

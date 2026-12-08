@@ -77,11 +77,11 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         var (_, state) = await canvases.Current(canvasId, cancellationToken);
         var counts = new Dictionary<string, Dictionary<string, int[]>>(StringComparer.Ordinal);
         await using var reach = connection.Command(null,
-            "SELECT r.share_id, r.walkthrough_id, r.step, r.viewers FROM share_reach r JOIN shares s ON s.id = r.share_id WHERE s.canvas_id = $c", ("$c", canvasId));
+            "SELECT r.share_id, r.walkthrough_id, r.step, r.viewers, r.revision FROM share_reach r JOIN shares s ON s.id = r.share_id WHERE s.canvas_id = $c", ("$c", canvasId));
         await using (var rows = await reach.ExecuteReaderAsync(cancellationToken))
             while (await rows.ReadAsync(cancellationToken))
             {
-                if (!state.Walkthroughs.TryGetValue(rows.GetString(1), out var walkthrough)) continue;
+                if (!state.Walkthroughs.TryGetValue(rows.GetString(1), out var walkthrough) || rows.GetString(4) != Revision(walkthrough)) continue;
                 var step = rows.GetInt32(2);
                 if (step >= walkthrough.Steps.Count) continue;
                 var byWalkthrough = counts.TryGetValue(rows.GetString(0), out var found) ? found : counts[rows.GetString(0)] = new(StringComparer.Ordinal);
@@ -92,6 +92,10 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
             ? link with { Reach = [.. byWalkthrough.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => new WalkthroughReach(w.Key, w.Value))] }
             : link)];
     }
+
+    /// <summary>A walkthrough's steps as a short fingerprint: counts belong to one telling of the story, not to its id.</summary>
+    private static string Revision(Walkthrough walkthrough) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(walkthrough.Steps.Select(s => new { s.Text, s.Highlight, s.Kind, s.Goto }))))).ToLowerInvariant()[..16];
 
     /// <summary>
     /// Count one viewer reaching a written step of a walkthrough the link shows. Anything else (a closed link, a walkthrough
@@ -104,9 +108,9 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         if (walkthrough is null || request.Step < 0 || request.Step >= walkthrough.Steps.Count) throw SprawlException.NotFound("No such step on this link.");
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var command = connection.Command(null,
-            "INSERT INTO share_reach (share_id, walkthrough_id, step, viewers) VALUES ($s, $w, $n, 1) " +
-            "ON CONFLICT (share_id, walkthrough_id, step) DO UPDATE SET viewers = min(viewers + 1, 1000000000)",
-            ("$s", shareId), ("$w", walkthrough.Id), ("$n", request.Step));
+            "INSERT INTO share_reach (share_id, walkthrough_id, revision, step, viewers) VALUES ($s, $w, $r, $n, 1) " +
+            "ON CONFLICT (share_id, walkthrough_id, revision, step) DO UPDATE SET viewers = min(viewers + 1, 1000000000)",
+            ("$s", shareId), ("$w", walkthrough.Id), ("$r", Revision(walkthrough)), ("$n", request.Step));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

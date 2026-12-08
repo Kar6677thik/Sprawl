@@ -99,7 +99,7 @@ export function ShareDialog({ doc, regionId, onClose }: { doc: CanvasDocument; r
                   <span className="share-what">{link.regionTitle ? `Only: ${link.regionTitle}` : "Whole canvas"}{link.label ? ` · ${link.label}` : ""}</span>
                   <span className="share-when">made {when(link.createdAt)} · {link.expiresAt ? `until ${when(link.expiresAt)}` : "no expiry"}</span>
                   <button type="button" className="quiet small" onClick={() => void revoke(link)}>Revoke</button>
-                  {(link.reach ?? []).filter((r) => (r.steps[0] ?? 0) > 0).map((r) => <Funnel key={r.walkthroughId} reach={r} title={doc.walkthroughs?.find((w) => w.id === r.walkthroughId)?.title ?? "A walkthrough"} />)}
+                  {(link.reach ?? []).filter((r) => r.steps.some((n) => n > 0)).map((r) => <Funnel key={r.walkthroughId} reach={r} title={doc.walkthroughs?.find((w) => w.id === r.walkthroughId)?.title ?? "A walkthrough"} />)}
                 </li>
               ))}
             </ul>
