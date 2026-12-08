@@ -74,6 +74,7 @@ export function routeAll(shapes: ReadonlyMap<string, Rect>, requests: readonly R
   const xs = [...xsSet].map(round).sort((a, b) => a - b).filter((v, i, a) => i === 0 || v !== a[i - 1]);
   const ys = [...ysSet].map(round).sort((a, b) => a - b).filter((v, i, a) => i === 0 || v !== a[i - 1]);
   const nx = xs.length, ny = ys.length;
+  if (nx * ny * rects.length > MAX_GRID_WORK) return routes; // scattered shapes: callers draw plain edges instead
   const inside = (x: number, y: number) => {
     for (const r of rects) if (x > r.x - margin + 1 && x < r.x + r.w + margin - 1 && y > r.y - margin + 1 && y < r.y + r.h + margin - 1) return true;
     return false;
@@ -387,3 +388,9 @@ class Heap {
 
 /** Rough size guard: past this many shapes a diagram keeps the simple edges (routing would cost more than it is worth live). */
 export const MAX_ROUTED_SHAPES = 400;
+
+/**
+ * Grid cells times shapes allowed before giving up (see routeAll): building the grid tests every cell against every shape, and
+ * scattered shapes make a grid of millions of cells. Laid-out diagrams sit on few lines and stay far below this.
+ */
+export const MAX_GRID_WORK = 40_000_000;

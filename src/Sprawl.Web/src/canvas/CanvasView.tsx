@@ -580,11 +580,15 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
   // Share links count how far viewers get through each walkthrough: each written step once per visit, only when the viewer
   // chose to go there (not autoplay, not following a live presenter). Nothing identifies the viewer.
   const reachedSteps = useRef(new Set<string>());
+  const carriedTo = useRef(""); // the step autoplay or the presenter last brought the viewer to: still not their choice once that stops
   useEffect(() => {
-    if (!readOnly || !follow || !walking || playing || (remote && following)) return;
+    if (!readOnly || !follow || !walking) return;
     const source = play[walking.step]?.source;
     if (typeof source !== "number") return;
     const key = `${walking.id}:${source}`;
+    if (playing || (remote && following)) { carriedTo.current = key; return; }
+    if (key === carriedTo.current) return;
+    carriedTo.current = "";
     if (reachedSteps.current.has(key)) return;
     reachedSteps.current.add(key);
     api.reached(follow, walking.id, source);
@@ -826,7 +830,10 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
         if (key === "Escape") { event.preventDefault(); walk(null); return; }
         if (key === "Home") { event.preventDefault(); setPlaying(false); walk(active.id, 0); return; }
         if (key === "End") { event.preventDefault(); setPlaying(false); walk(active.id, play.length - 1); return; }
-        if (forward.includes(key)) { event.preventDefault(); setPlaying(false); next(); return; }
+        // Enter and Space belong to a focused button or link (the Player's own controls), not to the tour.
+        const activates = (key === "Enter" || key === " ") && event.target instanceof Element
+          && event.target.closest("button, a[href], summary, [role='button'], [role='menuitem'], [role='option']") !== null;
+        if (forward.includes(key) && !activates) { event.preventDefault(); setPlaying(false); next(); return; }
         if (backward.includes(key)) { event.preventDefault(); setPlaying(false); if (walking.step > 0) walk(active.id, walking.step - 1); return; }
         if (key === "r" && wandered) { event.preventDefault(); resume(); return; }
       }

@@ -106,8 +106,9 @@ export function hiddenAt(doc: Doc, steps: readonly PlayStep[], index: number): S
   const shownSoFar = new Set(current.source === "intro" ? [] : steps.slice(0, index + 1).flatMap((s) => s.reveal));
   const ids = later.filter((id) => !shownSoFar.has(id));
   if (ids.length === 0) return new Set();
-  const lit = litFor(doc, ids);
-  const hidden = new Set(lit.nodes);
+  // A revealed connection hides only itself: its ends may already be on show. Cards and regions hide with everything touching them.
+  const hidden = new Set(litFor(doc, ids.filter((id) => !id.startsWith("cx_"))).nodes);
+  for (const id of ids) if (id.startsWith("cx_")) hidden.add(id);
   for (const c of doc.connections) if (hidden.has(c.sourceId) || hidden.has(c.targetId)) hidden.add(c.id);
   return hidden;
 }
@@ -116,7 +117,9 @@ export function hiddenAt(doc: Doc, steps: readonly PlayStep[], index: number): S
 export function arrivingAt(doc: Doc, steps: readonly PlayStep[], index: number): Set<string> {
   const step = steps[index];
   if (!step || step.reveal.length === 0) return new Set();
-  return litFor(doc, step.reveal).nodes;
+  const arriving = new Set(litFor(doc, step.reveal.filter((id) => !id.startsWith("cx_"))).nodes);
+  for (const id of step.reveal) if (id.startsWith("cx_")) arriving.add(id);
+  return arriving;
 }
 
 /** One lit connection's cue: when its colour starts to travel (ms after the step begins), and whether a packet rides it. */

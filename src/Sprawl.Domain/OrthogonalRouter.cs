@@ -15,6 +15,13 @@ public static class OrthogonalRouter
     /// <summary>Past this many shapes a diagram keeps the simple edges.</summary>
     public const int MaxRoutedShapes = 400;
 
+    /// <summary>
+    /// Grid cells times shapes allowed before giving up: building the grid tests every cell against every shape, and scattered
+    /// (unaligned) shapes make a grid of millions of cells. Laid-out diagrams sit on few lines and stay far below this.
+    /// Past it, no edge is routed and callers draw their plain edges.
+    /// </summary>
+    public const long MaxGridWork = 40_000_000;
+
     public enum Side { Top, Right, Bottom, Left }
     public enum Flow { None, Down, Right }
 
@@ -85,6 +92,7 @@ public static class OrthogonalRouter
         var xs = xsSet.Select(Round).Distinct().Order().ToArray();
         var ys = ysSet.Select(Round).Distinct().Order().ToArray();
         int nx = xs.Length, ny = ys.Length;
+        if ((long)nx * ny * rects.Count > MaxGridWork) return new Dictionary<string, Route>(StringComparer.Ordinal);
         bool Inside(double x, double y)
         {
             foreach (var r in rects)

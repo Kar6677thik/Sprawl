@@ -93,9 +93,9 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
             : link)];
     }
 
-    /// <summary>A walkthrough's steps as a short fingerprint: counts belong to one telling of the story, not to its id.</summary>
+    /// <summary>A walkthrough's steps as a short fingerprint: counts belong to one telling of the story, not to its id. Gotos are left out: a share drops those outside its scope, and the owner's and the viewer's copies must fingerprint alike.</summary>
     private static string Revision(Walkthrough walkthrough) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(walkthrough.Steps.Select(s => new { s.Text, s.Highlight, s.Kind, s.Goto }))))).ToLowerInvariant()[..16];
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(walkthrough.Steps.Select(s => new { s.Text, s.Highlight, s.Kind }))))).ToLowerInvariant()[..16];
 
     /// <summary>
     /// Count one viewer reaching a written step of a walkthrough the link shows. Anything else (a closed link, a walkthrough
@@ -126,7 +126,14 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
     /// The canvas a token opens, filtered to its scope, or null when the token is malformed, unknown, revoked or expired, the canvas
     /// is in the trash, or the shared region is gone: all of them look the same from outside.
     /// </summary>
-    public async Task<(CanvasDocument Document, string ShareId)?> Open(string token, CancellationToken cancellationToken)
+    public async Task<(CanvasDocument Document, string ShareId)?> Open(string token, CancellationToken cancellationToken) =>
+        await OpenAt(token, cancellationToken) is { } opened ? (opened.Document, opened.ShareId) : null;
+
+    /// <summary>
+    /// <see cref="Open"/>, with where the shared document's origin sits on the canvas: a region link moves its region to (0,0), so
+    /// anything placed in canvas coordinates (a presenter's view or pointer) must be shifted by this before it means anything there.
+    /// </summary>
+    public async Task<(CanvasDocument Document, string ShareId, double OriginX, double OriginY)?> OpenAt(string token, CancellationToken cancellationToken)
     {
         if (token.Length != TokenLength || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
         string shareId, canvasId;
@@ -146,7 +153,15 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         try { (row, state) = await canvases.Current(canvasId, cancellationToken); }
         catch (SprawlException error) when (error.Status == 404) { return null; }
         if (regionId is not null && !state.Regions.ContainsKey(regionId)) return null;
-        return (CanvasStore.ToDocument(ShareView.Filter(state, regionId), row.Version, row.UpdatedAt) with { LayoutWarnings = [] }, shareId);
+        var (x, y) = (0.0, 0.0);
+        if (regionId is not null)
+        {
+            // A group's position is relative to its parent region.
+            var region = state.Regions[regionId];
+            (x, y) = (region.X, region.Y);
+            if (region.ParentId is { } parentId && state.Regions.TryGetValue(parentId, out var parent)) (x, y) = (x + parent.X, y + parent.Y);
+        }
+        return (CanvasStore.ToDocument(ShareView.Filter(state, regionId), row.Version, row.UpdatedAt) with { LayoutWarnings = [] }, shareId, x, y);
     }
 
     private static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(token)));

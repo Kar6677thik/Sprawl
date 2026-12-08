@@ -59,6 +59,14 @@ describe("reveals", () => {
     expect(hiddenAt(doc, steps, 2).size).toBe(0);
     expect(hiddenAt(doc, steps, 3).size).toBe(0); // the recap shows everything
   });
+
+  it("hide only the connection when a later step reveals one, never the cards at its ends", () => {
+    const wired = playSteps(doc, tour([
+      { text: "Browser and API", highlight: ["cd_00000001", "cd_00000002"] },
+      { text: "Now they talk", reveal: ["cx_00000001"] },
+    ]));
+    expect([...hiddenAt(doc, wired, 0)]).toEqual(["cx_00000001"]);
+  });
 });
 
 describe("cues", () => {

@@ -14,6 +14,13 @@ const crosses = (points: Point[], r: Rect) => points.some((p, i) => {
 const orthogonal = (points: Point[]) => points.every((p, i) => { const q = points[i + 1]; return !q || p.x === q.x || p.y === q.y; });
 
 describe("routing", () => {
+  it("gives up quickly on shapes scattered so widely the grid would be enormous", () => {
+    const shapes = new Map<string, Rect>(Array.from({ length: 300 }, (_, i) => [`s${i}`, { x: 24 + 241 * i, y: 48 + 181 * i, w: 120, h: 56 }]));
+    const started = performance.now();
+    expect(routeAll(shapes, [{ id: "e", source: "s0", target: "s299" }]).size).toBe(0);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("runs straight between aligned shapes", () => {
     const shapes = new Map<string, Rect>([["a", { x: 0, y: 0, w: 100, h: 40 }], ["b", { x: 300, y: 0, w: 100, h: 40 }]]);
     const route = routeAll(shapes, [{ id: "e", source: "a", target: "b" }]).get("e")!;

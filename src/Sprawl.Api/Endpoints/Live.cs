@@ -95,8 +95,8 @@ public static class Live
     /// </summary>
     private static async Task Follow(string token, ShareStore shares, LiveHub hub, HttpContext context, CancellationToken ct)
     {
-        var opened = await shares.Open(token, ct) ?? throw SprawlException.NotFound("This link doesn't open anything: it may have been revoked or have expired.");
-        var scope = Scope.Of(opened.Document);
+        var opened = await shares.OpenAt(token, ct) ?? throw SprawlException.NotFound("This link doesn't open anything: it may have been revoked or have expired.");
+        var scope = Scope.Of(opened.Document, opened.OriginX, opened.OriginY);
         var canvasId = opened.Document.Meta.Id;
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache, no-transform";
@@ -117,9 +117,9 @@ public static class Live
             if (DateTimeOffset.UtcNow - checkedAt > Recheck)
             {
                 checkedAt = DateTimeOffset.UtcNow;
-                var again = await shares.Open(token, ct);
+                var again = await shares.OpenAt(token, ct);
                 if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
-                scope = Scope.Of(again.Value.Document);
+                scope = Scope.Of(again.Value.Document, again.Value.OriginX, again.Value.OriginY);
             }
             if (next is null)
             {
@@ -152,26 +152,32 @@ public static class Live
     }
 
     /// <summary>What one link may learn of a live moment: its own walkthroughs, and positions within its own content.</summary>
-    private sealed record Scope(HashSet<string> Walkthroughs, LiveView Bounds)
+    /// <remarks>
+    /// The presenter speaks in canvas coordinates; a region link's document starts at that region, so each position is shifted by
+    /// the region's place on the canvas (<paramref name="OriginX"/>, <paramref name="OriginY"/>) before it is judged or sent.
+    /// </remarks>
+    private sealed record Scope(HashSet<string> Walkthroughs, LiveView Bounds, double OriginX, double OriginY)
     {
-        public static Scope Of(CanvasDocument document)
+        public static Scope Of(CanvasDocument document, double originX, double originY)
         {
             var rects = document.Regions.Where(r => r.ParentId is null).Select(r => (r.X, r.Y, r.W, r.H))
                 .Concat(document.Cards.Where(c => c.RegionId is null).Select(c => (c.X, c.Y, c.W, c.H))).ToList();
             var bounds = rects.Count == 0 ? new LiveView(0, 0, 1, 1) : new LiveView(rects.Min(r => r.X), rects.Min(r => r.Y),
                 rects.Max(r => r.X + r.W) - rects.Min(r => r.X), rects.Max(r => r.Y + r.H) - rects.Min(r => r.Y));
-            return new Scope([.. (document.Walkthroughs ?? []).Select(w => w.Id)], bounds);
+            return new Scope([.. (document.Walkthroughs ?? []).Select(w => w.Id)], bounds, originX, originY);
         }
 
         public LiveState Filter(LiveState state)
         {
             var visible = state.Walkthrough is not null && Walkthroughs.Contains(state.Walkthrough);
+            var view = state.View is { } v ? v with { X = v.X - OriginX, Y = v.Y - OriginY } : null;
+            var pointer = state.Pointer is { } p ? new LivePoint(p.X - OriginX, p.Y - OriginY) : null;
             return state with
             {
                 Walkthrough = visible ? state.Walkthrough : null,
                 Step = visible ? state.Step : null,
-                View = state.View is { } v && Near(v.X + v.W / 2, v.Y + v.H / 2) ? v : null,
-                Pointer = state.Pointer is { } p && Near(p.X, p.Y, 0) ? p : null,
+                View = view is { } w && Near(w.X + w.W / 2, w.Y + w.H / 2) ? w : null,
+                Pointer = pointer is { } q && Near(q.X, q.Y, 0) ? q : null,
             };
         }
 

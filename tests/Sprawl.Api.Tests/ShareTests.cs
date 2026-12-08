@@ -130,13 +130,16 @@ public sealed class ShareTests : IDisposable
         Assert.True(hidden.Live);
         Assert.Null(hidden.Walkthrough); // the private tour is not named
         Assert.Null(hidden.Pointer);     // nor where the presenter points far outside the region
-        Assert.NotNull(hidden.View);
+        Assert.Equal(new LiveView(0, 0, region.W, region.H), hidden.View); // the view, moved into the link's own frame
+
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: new LivePoint(region.X - 40, region.Y + 10)), Api.Json);
+        Assert.Null((await Next()).Pointer); // just left of the region is still outside it
 
         await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(refs["open"], 0, null, inside), Api.Json);
         var shown = await Next();
         Assert.Equal(refs["open"], shown.Walkthrough);
         Assert.Equal(0, shown.Step);
-        Assert.Equal(inside, shown.Pointer);
+        Assert.Equal(new LivePoint(10, 10), shown.Pointer);
 
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/live")).StatusCode);
         Assert.False((await Next()).Live);

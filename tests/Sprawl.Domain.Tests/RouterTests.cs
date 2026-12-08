@@ -29,6 +29,15 @@ public sealed partial class RouterTests
     private static bool Orthogonal(IReadOnlyList<Point> points) => points.Zip(points.Skip(1)).All(s => s.First.X == s.Second.X || s.First.Y == s.Second.Y);
 
     [Fact]
+    public void Gives_up_on_shapes_scattered_so_widely_the_grid_would_be_enormous()
+    {
+        var shapes = Enumerable.Range(0, 300).ToDictionary(i => $"s{i}", i => new Rect(24 + 241 * i, 48 + 181 * i, 120, 56), StringComparer.Ordinal);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Empty(RouteAll(shapes, [new("e", "s0", "s299")]));
+        Assert.True(clock.ElapsedMilliseconds < 1000);
+    }
+
+    [Fact]
     public void Runs_straight_between_aligned_shapes()
     {
         var route = RouteAll(Shapes(("a", new(0, 0, 100, 40)), ("b", new(300, 0, 100, 40))), [new("e", "a", "b")])["e"];

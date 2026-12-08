@@ -56,7 +56,7 @@ public static class Shares
             var (document, _) = await shares.Open(token, ct) ?? throw Closed();
             var etag = $"\"p{document.Version}\"";
             context.Response.Headers.ETag = etag;
-            context.Response.Headers.CacheControl = "public, max-age=300";
+            context.Response.Headers.CacheControl = "public, no-cache";
             if (context.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.File(SharePreview.Render(document), "image/png");
         });

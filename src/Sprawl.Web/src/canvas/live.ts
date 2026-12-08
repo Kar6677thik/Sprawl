@@ -56,22 +56,38 @@ export function useLivePublisher(canvasId: string) {
 }
 
 /**
- * A share-link viewer's side: one event stream, reconnecting by itself. Returns the presenter's latest moment while a
+ * A share-link viewer's side: one event stream, reconnecting by itself (and reopened with backoff when refused). Returns the presenter's latest moment while a
  * presentation is live, else null.
  */
 export function useLiveViewer(token: string | null): LiveState | null {
   const [state, setState] = useState<LiveState | null>(null);
   useEffect(() => {
     if (!token || typeof EventSource === "undefined") return;
-    const source = new EventSource(`/api/v1/shared/${encodeURIComponent(token)}/live`);
-    source.onmessage = (event) => {
-      try {
-        const next = JSON.parse(event.data as string) as LiveState;
-        setState(next.live ? next : null);
-      } catch { /* a garbled event: keep the last good one */ }
+    // EventSource retries dropped connections itself, but gives up for good on an HTTP error (a 429 from the share rate
+    // limiter, say). Then open a fresh one after a growing pause; a revoked link just keeps failing quietly and slowly.
+    let source: EventSource | null = null;
+    let retry: number | null = null;
+    let pause = 5_000;
+    const connect = () => {
+      retry = null;
+      const current = new EventSource(`/api/v1/shared/${encodeURIComponent(token)}/live`);
+      source = current;
+      current.onopen = () => { pause = 5_000; };
+      current.onmessage = (event) => {
+        try {
+          const next = JSON.parse(event.data as string) as LiveState;
+          setState(next.live ? next : null);
+        } catch { /* a garbled event: keep the last good one */ }
+      };
+      current.onerror = () => {
+        if (current.readyState !== EventSource.CLOSED) return;
+        setState(null);
+        retry = window.setTimeout(connect, pause);
+        pause = Math.min(pause * 2, 300_000);
+      };
     };
-    source.onerror = () => { if (source.readyState === EventSource.CLOSED) setState(null); };
-    return () => source.close();
+    connect();
+    return () => { if (retry !== null) window.clearTimeout(retry); source?.close(); };
   }, [token]);
   return state;
 }
