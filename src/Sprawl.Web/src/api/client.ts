@@ -82,6 +82,20 @@ export class SprawlClient {
   revokeShare = (canvasId: string, shareId: string) =>
     this.json<void>("DELETE", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares/${encodeURIComponent(shareId)}`);
 
+  /**
+   * A share viewer reached a written step (counted, never identified). Fire and forget: it must never slow or break viewing.
+   * Not sent under Do Not Track or Global Privacy Control.
+   */
+  reached = (token: string, walkthroughId: string, step: number) => {
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+    if (nav.doNotTrack === "1" || nav.globalPrivacyControl) return;
+    void fetch(`/api/v1/shared/${encodeURIComponent(token)}/reached`, {
+      method: "POST", keepalive: true, credentials: "omit",
+      headers: { "Content-Type": "application/json", "X-Sprawl-Request": "1" },
+      body: JSON.stringify({ walkthroughId, step }),
+    }).catch(() => undefined);
+  };
+
   /** A shared canvas by its link's token; null when it has not changed since `etag`. Needs no session. */
   shared = async (token: string, etag?: string): Promise<{ doc: CanvasDocument; etag: string | null } | null> => {
     const headers: Record<string, string> = { Accept: "application/json" };

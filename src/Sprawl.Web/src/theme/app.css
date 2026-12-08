@@ -505,3 +505,10 @@ input::placeholder { color: var(--text-faint); }
 }
 .embed-open:hover { border-color: var(--accent); color: var(--accent); }
 .embed-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A link's walkthrough funnel: one bar per written step. */
+.funnel { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 22px; column-gap: 10px; margin-top: 8px; font-size: 12px; }
+.funnel-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.funnel-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.funnel-bars { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+.funnel-bar { flex: 1; min-width: 3px; border-radius: 2px 2px 0 0; background: color-mix(in oklch, var(--accent) 70%, transparent); }

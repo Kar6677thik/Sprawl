@@ -80,6 +80,7 @@ public static class SessionEndpoints
 public sealed class RequestSafetyMiddleware(RequestDelegate next, IOptions<ApiOptions> options, Listeners listeners)
 {
     private readonly string origin = new Uri(options.Value.PublicOrigin).GetLeftPart(UriPartial.Authority);
+    private readonly string? shareOrigin = string.IsNullOrWhiteSpace(options.Value.ShareOrigin) ? null : new Uri(options.Value.ShareOrigin).GetLeftPart(UriPartial.Authority);
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -89,7 +90,8 @@ public sealed class RequestSafetyMiddleware(RequestDelegate next, IOptions<ApiOp
             var originHeader = request.Headers.Origin.ToString();
             var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
             if (request.Headers["X-Sprawl-Request"] != "1" ||
-                (originHeader.Length > 0 && !string.Equals(originHeader, origin, StringComparison.OrdinalIgnoreCase)) ||
+                (originHeader.Length > 0 && !string.Equals(originHeader, origin, StringComparison.OrdinalIgnoreCase)
+                    && !(shareOrigin is not null && request.Path.StartsWithSegments("/api/v1/shared") && string.Equals(originHeader, shareOrigin, StringComparison.OrdinalIgnoreCase))) ||
                 fetchSite is "cross-site" or "same-site")
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;

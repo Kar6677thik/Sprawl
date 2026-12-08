@@ -245,6 +245,39 @@ public sealed class ShareTests : IDisposable
     }
 
     [Fact]
+    public async Task Viewers_reaching_steps_add_up_to_a_funnel_for_the_owner_and_nothing_else()
+    {
+        var (owner, canvasId, _) = await Seed();
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+            [new AddWalkthroughIntent("Public part", "Tour", [new WalkthroughStep("One", ["Visible idea"]), new WalkthroughStep("Two"), new WalkthroughStep("Three")])]), Api.Json);
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var reader = Public();
+        var tour = (await (await reader.GetAsync($"/api/v1/shared/{Token(share)}")).Read<CanvasDocument>()).Walkthroughs!.Single();
+
+        async Task<HttpStatusCode> Reach(int step, string? walkthrough = null, string origin = "https://share.example.test")
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/shared/{Token(share)}/reached") { Content = JsonContent.Create(new ReachedRequest(walkthrough ?? tour.Id, step), options: Api.Json) };
+            request.Headers.Add("X-Sprawl-Request", "1");
+            request.Headers.Add("Origin", origin);
+            return (await reader.SendAsync(request)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(0));
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(0));
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(1));
+        Assert.Equal(HttpStatusCode.NotFound, await Reach(3));
+        Assert.Equal(HttpStatusCode.NotFound, await Reach(0, "wt_00000000"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Reach(0, origin: "https://elsewhere.example"));
+
+        var listed = await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>();
+        var reach = Assert.Single(Assert.Single(listed).Reach!);
+        Assert.Equal(tour.Id, reach.WalkthroughId);
+        Assert.Equal([2, 1, 0], reach.Steps);
+
+        // Still the only write the share port takes.
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.PostAsync($"/api/v1/shared/{Token(share)}", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_link_unfurls_as_itself_with_a_preview_image_and_oembed_until_it_is_revoked()
     {
         var (owner, canvasId, refs) = await Seed();

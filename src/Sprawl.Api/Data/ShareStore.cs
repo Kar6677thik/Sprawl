@@ -70,7 +70,44 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
             links.Add(new(reader.GetString(0), reader.GetString(1), reader.NullableString(2), reader.NullableString(3), reader.NullableString(4), reader.Time(5), reader.NullableTime(6)));
-        return links;
+        await reader.CloseAsync();
+        if (links.Count == 0) return links;
+
+        // Each link's funnel, as long as the walkthrough is now: steps nobody reached count zero.
+        var (_, state) = await canvases.Current(canvasId, cancellationToken);
+        var counts = new Dictionary<string, Dictionary<string, int[]>>(StringComparer.Ordinal);
+        await using var reach = connection.Command(null,
+            "SELECT r.share_id, r.walkthrough_id, r.step, r.viewers FROM share_reach r JOIN shares s ON s.id = r.share_id WHERE s.canvas_id = $c", ("$c", canvasId));
+        await using (var rows = await reach.ExecuteReaderAsync(cancellationToken))
+            while (await rows.ReadAsync(cancellationToken))
+            {
+                if (!state.Walkthroughs.TryGetValue(rows.GetString(1), out var walkthrough)) continue;
+                var step = rows.GetInt32(2);
+                if (step >= walkthrough.Steps.Count) continue;
+                var byWalkthrough = counts.TryGetValue(rows.GetString(0), out var found) ? found : counts[rows.GetString(0)] = new(StringComparer.Ordinal);
+                var steps = byWalkthrough.TryGetValue(walkthrough.Id, out var list) ? list : byWalkthrough[walkthrough.Id] = new int[walkthrough.Steps.Count];
+                steps[step] = rows.GetInt32(3);
+            }
+        return [.. links.Select(link => counts.TryGetValue(link.Id, out var byWalkthrough)
+            ? link with { Reach = [.. byWalkthrough.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => new WalkthroughReach(w.Key, w.Value))] }
+            : link)];
+    }
+
+    /// <summary>
+    /// Count one viewer reaching a written step of a walkthrough the link shows. Anything else (a closed link, a walkthrough
+    /// outside its scope, a step that does not exist) is refused alike.
+    /// </summary>
+    public async Task Reached(string token, ReachedRequest request, CancellationToken cancellationToken)
+    {
+        var (document, shareId) = await Open(token, cancellationToken) ?? throw SprawlException.NotFound("This link doesn't open anything.");
+        var walkthrough = document.Walkthroughs?.FirstOrDefault(w => w.Id == request.WalkthroughId);
+        if (walkthrough is null || request.Step < 0 || request.Step >= walkthrough.Steps.Count) throw SprawlException.NotFound("No such step on this link.");
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var command = connection.Command(null,
+            "INSERT INTO share_reach (share_id, walkthrough_id, step, viewers) VALUES ($s, $w, $n, 1) " +
+            "ON CONFLICT (share_id, walkthrough_id, step) DO UPDATE SET viewers = min(viewers + 1, 1000000000)",
+            ("$s", shareId), ("$w", walkthrough.Id), ("$n", request.Step));
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task Revoke(string canvasId, string shareId, CancellationToken cancellationToken)

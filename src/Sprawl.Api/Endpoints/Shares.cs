@@ -43,6 +43,12 @@ public static class Shares
             if (context.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
             return TypedResults.Ok(document);
         });
+        // A viewer reached a walkthrough step: the owner's funnel. The only write a share link can make, and it says nothing about who.
+        shared.MapPost("/reached", async (string token, ReachedRequest request, ShareStore shares, CancellationToken ct) =>
+        {
+            await shares.Reached(token, request, ct);
+            return Results.NoContent();
+        });
         // The link's preview image for chat apps and social cards. A revoked link stops serving it at once, but apps that already
         // unfurled it keep their own copy: that is theirs to expire.
         shared.MapGet("/preview.png", async (string token, ShareStore shares, HttpContext context, CancellationToken ct) =>

@@ -577,6 +577,18 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
   const closeDesk = useCallback(() => setDesk(false), []);
   const remote = useLiveViewer(readOnly ? follow ?? null : null);
   const [following, setFollowing] = useState(true);
+  // Share links count how far viewers get through each walkthrough: each written step once per visit, only when the viewer
+  // chose to go there (not autoplay, not following a live presenter). Nothing identifies the viewer.
+  const reachedSteps = useRef(new Set<string>());
+  useEffect(() => {
+    if (!readOnly || !follow || !walking || playing || (remote && following)) return;
+    const source = play[walking.step]?.source;
+    if (typeof source !== "number") return;
+    const key = `${walking.id}:${source}`;
+    if (reachedSteps.current.has(key)) return;
+    reachedSteps.current.add(key);
+    api.reached(follow, walking.id, source);
+  }, [follow, following, play, playing, readOnly, remote, walking]);
   const appliedStep = useRef<string>("");
   useEffect(() => {
     if (!remote) { appliedStep.current = ""; return; }

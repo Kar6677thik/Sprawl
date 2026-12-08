@@ -135,7 +135,8 @@ app.Use(async (context, next) =>
     var shared = path.StartsWithSegments("/s") || path.StartsWithSegments("/api/v1/shared");
     if (shared || listeners.IsShare(context)) headers["X-Robots-Tag"] = Shares.NoIndex;
     // The share port is the public one: it answers only reads of the share page, its assets and the shared-canvas API.
-    if (listeners.IsShare(context) && (!(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+    var reached = HttpMethods.IsPost(context.Request.Method) && path.StartsWithSegments("/api/v1/shared") && path.Value!.EndsWith("/reached", StringComparison.Ordinal);
+    if (listeners.IsShare(context) && !reached && (!(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
         || !(shared || path.StartsWithSegments("/assets"))))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;

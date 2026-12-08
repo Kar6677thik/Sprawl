@@ -404,6 +404,14 @@ export interface ShareLink {
   label: string | null;
   createdAt: string;
   expiresAt: string | null;
+  /** How far viewers of this link got through each walkthrough: how many reached each written step. Counts only. */
+  reach?: WalkthroughReach[];
+}
+
+export interface WalkthroughReach {
+  walkthroughId: string;
+  /** Viewers who reached step i (written steps, in order). */
+  steps: number[];
 }
 
 export interface CreatedShare {

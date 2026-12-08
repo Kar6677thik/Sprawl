@@ -192,7 +192,15 @@ public sealed record RegionView(string CanvasId, string CanvasTitle, long Versio
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
 
 /// <summary>A read-only share link to a canvas, or to one region of it. Its token is never stored or returned again after creation.</summary>
-public sealed record ShareLink(string Id, string CanvasId, string? RegionId, string? RegionTitle, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt);
+/// <param name="Reach">How far this link's viewers got through each walkthrough it shows (counts only); empty until someone plays one.</param>
+public sealed record ShareLink(string Id, string CanvasId, string? RegionId, string? RegionTitle, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt,
+    IReadOnlyList<WalkthroughReach>? Reach = null);
+
+/// <summary>How many of a link's viewers reached each written step of one walkthrough (index = step).</summary>
+public sealed record WalkthroughReach(string WalkthroughId, IReadOnlyList<int> Steps);
+
+/// <summary>A share viewer reached this written step (0-based) of a walkthrough the link shows.</summary>
+public sealed record ReachedRequest(string WalkthroughId, int Step);
 
 /// <param name="Region">A region id or title to share only that region (with its groups); omit for the whole canvas.</param>
 /// <param name="ExpiresInDays">1, 7 or 30; omit for a link that works until revoked.</param>
