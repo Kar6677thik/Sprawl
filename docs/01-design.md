@@ -239,7 +239,8 @@ Displacement is only ever downward, so this terminates.
 The region's initial size comes from its first batch of cards.
 
 - **Related placement.** If the batch connects the region's cards to an existing region *A* (or `near` is given), try positions next to *A* in this order: right (top-aligned), below (left-aligned), left, above. Each candidate slides along its free axis to the first gap. Pick the nearest to *A*'s centre; ties go by that order.
-- **Frontier placement** otherwise: bottom-left skyline packing over the top-level regions and loose cards. The target width is max(2,400, 3 × the mean region width + gaps). Candidate x positions are 0, every region's left edge and every right edge + 64. For each x, y = the skyline maximum across [x, x+w] + 64. Pick the lowest y, then the lowest x. The canvas grows in loose rows, roughly 16:10 overall.
+- **Frontier placement** otherwise: bottom-left skyline packing over the top-level regions and loose cards. The target width is the largest of 2,400, 3 × the mean region width + gaps, and the width a 16:10 canvas of all the regions' area needs. Candidate x positions are 0, every region's left edge and every right edge + 64. For each x, y = the skyline maximum across [x, x+w] + 64. Pick the lowest y, then the lowest x. The canvas grows in loose rows, roughly 16:10 overall.
+- **Diagrams are placed at their real size.** A new top-level diagram is placed again at the end of its batch, once the diagram layout has sized it. When a diagram grows and overlaps a top-level neighbour (or the neighbour is a diagram), the displaced region takes the next frontier spot instead of being pushed straight down. Pushing down cascades: a canvas of big diagrams became one tall column. Card regions still push their neighbours down, since they grow a little at a time.
 - **Sub-regions** are packed the same way inside their parent, below the parent's own cards. The parent's width is the larger of its own columns and its sub-region shelf. Growth propagates: sub-region, then parent, then the top level.
 
 ### Tidy (UI, ELK)
@@ -247,7 +248,7 @@ The region's initial size comes from its first batch of cards.
 - Tidy runs `elkjs` in a Web Worker on the visible scope (a region or the whole canvas):
   - `rectpacking` for regions with no internal connections
   - `layered` (direction DOWN) for regions where connections show a flow
-  - `layered` RIGHT over the region graph, with edges aggregated from card connections, for the top level
+  - for the whole canvas, its own skyline packing of the top-level regions in reading order, within the width a 16:10 canvas of their area needs (`packRegions`). A layered layout of the region graph strung big canvases into one long row.
 - It is submitted as one `tidy` batch of `setLayout` items with `asAuto`. By default it doesn't touch manual items; a checkbox includes them. An Undo toast stays for 10 s, and the batch stays undoable from history.
 - **It never runs automatically.**
 

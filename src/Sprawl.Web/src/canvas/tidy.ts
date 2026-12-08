@@ -12,12 +12,35 @@ export interface TidyPlan {
   graph: ElkNode;
   /** Where the laid-out graph's (0, 0) lands, in the scope's coordinate space. */
   origin: { x: number; y: number };
+  /** For the whole canvas: the regions already packed into rows, so ELK is not needed. */
+  packed?: ElkNode;
 }
 
+const CANVAS_ASPECT = 1.6;
+
 /**
- * Build the ELK graph for a Tidy. Items placed by hand are left out unless `includeManual`, and stay where they are; the
- * server pushes any auto item that would overlap one. Layered layout when connections show a flow, rect packing otherwise.
+ * Top-level regions packed bottom-left in reading order (as they sit now, top to bottom, left to right), within a width a 16:10
+ * canvas of their total area needs: each region takes the highest free spot, so small regions fill in beside a tall one instead
+ * of a tall region setting the height of a whole row. The same skyline packing the server uses for new regions. A layered
+ * layout of the region graph instead strings a canvas of big diagrams into one very long row.
  */
+export function packRegions(items: { id: string; width: number; height: number; x: number; y: number }[], gap = REGION_GAP): ElkNode {
+  const ordered = [...items].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+  const area = ordered.reduce((sum, r) => sum + (r.width + gap) * (r.height + gap), 0);
+  const target = Math.max(Math.max(...ordered.map((r) => r.width)), Math.sqrt(CANVAS_ASPECT * area));
+  const placed: { id: string; width: number; height: number; x: number; y: number }[] = [];
+  for (const r of ordered) {
+    const xs = [0, ...placed.map((p) => p.x + p.width + gap)].filter((x) => x + r.width <= target || x === 0);
+    let best = { x: 0, y: Number.POSITIVE_INFINITY };
+    for (const x of [...new Set(xs)].sort((a, b) => a - b)) {
+      const y = placed.filter((p) => p.x < x + r.width + gap && x < p.x + p.width + gap).reduce((top, p) => Math.max(top, p.y + p.height + gap), 0);
+      if (y < best.y) best = { x, y };
+    }
+    placed.push({ id: r.id, width: r.width, height: r.height, ...best });
+  }
+  return { id: "root", children: placed };
+}
+
 export function planTidy(doc: CanvasDocument, scope: string | null, includeManual = false): TidyPlan | null {
   const keep = (placement: string) => includeManual || placement === "auto";
   const children: { id: string; width: number; height: number }[] = [];
@@ -58,6 +81,10 @@ export function planTidy(doc: CanvasDocument, scope: string | null, includeManua
     edges,
   };
   const origin = scope ? { x: PADDING, y: HEADER } : topLeft(doc, children.map((c) => c.id));
+  if (!scope) {
+    const regions = new Map(doc.regions.map((r) => [r.id, r]));
+    return { scope, graph, origin, packed: packRegions(children.map((c) => ({ ...c, x: regions.get(c.id)!.x, y: regions.get(c.id)!.y }))) };
+  }
   return { scope, graph, origin };
 }
 

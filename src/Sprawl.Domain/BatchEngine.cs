@@ -32,6 +32,7 @@ public sealed partial class BatchEngine
     private readonly DateTimeOffset now;
     private readonly IIdGenerator ids;
     private readonly LayoutEngine layout;
+    private readonly List<(string Id, string? Anchor)> newTopRegions = [];
     private readonly Dictionary<string, string> refs = new(StringComparer.Ordinal);
     private readonly List<SkippedItem> skipped = [];
     private readonly List<string> notes = [];
@@ -93,6 +94,14 @@ public sealed partial class BatchEngine
         if (state.Regions.Values.Any(r => RegionLayouts.IsDiagram(r.Layout)))
         {
             DiagramLayout.Apply(state, layout);
+            // A new diagram only knows its size now; it was placed while still small. Place it again at its real size, so
+            // it lands in a free spot instead of shoving every region below it down (which stacked big canvases into a column).
+            foreach (var (id, anchor) in newTopRegions)
+                if (state.Regions.TryGetValue(id, out var created) && created.Placement == Placements.Auto && RegionLayouts.IsDiagram(created.Layout))
+                {
+                    layout.PlaceRegion(id, anchor is not null && state.Regions.ContainsKey(anchor) ? anchor : null);
+                    layout.Touch(id);
+                }
             layout.Settle();
         }
         // A sketch lives inside its region: when a merge or delete removes the region, its sketches go with it.
@@ -168,7 +177,9 @@ public sealed partial class BatchEngine
         var (width, height) = Geometry.EstimateRegion(cols, RegionLayouts.IsDiagram(regionLayout) ? [] : heights);
         var id = NewId(EntityKind.Region);
         state.Regions[id] = new Region(id, parentId, title, tint, cols, 0, 0, width, height, Placements.Auto, actor.Author, now, now, regionLayout);
-        layout.PlaceRegion(id, parentId is null ? anchorId ?? LookaheadAnchor(reference, title) : null);
+        var anchor = parentId is null ? anchorId ?? LookaheadAnchor(reference, title) : null;
+        layout.PlaceRegion(id, anchor);
+        if (parentId is null) newTopRegions.Add((id, anchor));
         layout.Touch(id);
         MapRef(reference, id);
         return state.Regions[id];

@@ -1,6 +1,6 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
-import { planTidy, tidyItems } from "./tidy";
+import { packRegions, planTidy, tidyItems } from "./tidy";
 import { card, documentOf, edge, region } from "./fixtures";
 
 const elk = new ELK();
@@ -50,5 +50,38 @@ describe("planTidy", () => {
     for (const a of boxes)
       for (const b of boxes)
         if (a !== b) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+  });
+});
+
+describe("packing the whole canvas", () => {
+  it("lays a column of wide regions out in rows, in reading order, about 16:10", () => {
+    const tall = Array.from({ length: 12 }, (_, i) => ({ id: `rg_${String(i).padStart(8, "0")}`, width: 2400, height: 600, x: 0, y: i * 700 }));
+    const packed = packRegions(tall).children!;
+    expect(packed.map((r) => r.id)).toEqual(tall.map((r) => r.id)); // order kept
+    const width = Math.max(...packed.map((r) => r.x! + r.width!)), height = Math.max(...packed.map((r) => r.y! + r.height!));
+    expect(width / height).toBeGreaterThan(1);
+    expect(new Set(packed.map((r) => r.x)).size).toBeGreaterThanOrEqual(2);
+    for (const [i, a] of packed.entries())
+      for (const b of packed.slice(i + 1))
+        expect(a.x! < b.x! + b.width! && b.x! < a.x! + a.width! && a.y! < b.y! + b.height! && b.y! < a.y! + a.height!).toBe(false);
+  });
+
+  it("is what Tidy uses for the canvas", () => {
+    expect(planTidy(doc, null)!.packed!.children!.map((c) => c.id)).toEqual(["rg_00000001", "rg_00000002"]);
+  });
+});
+
+describe("packing around a tall region", () => {
+  it("fills the space beside a tall region instead of letting it set a whole row's height", () => {
+    const items = [
+      { id: "rg_tall0000", width: 600, height: 6000, x: 0, y: 0 },
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `rg_wide${String(i).padStart(4, "0")}`, width: 2400, height: 600, x: 0, y: 7000 + i * 700 })),
+    ];
+    const packed = packRegions(items).children!;
+    const height = Math.max(...packed.map((r) => r.y! + r.height!));
+    expect(height).toBeLessThan(6000 + 64 + 600 * 3); // the wide ones sit beside the tall one, not all below it
+    for (const [i, a] of packed.entries())
+      for (const b of packed.slice(i + 1))
+        expect(a.x! < b.x! + b.width! && b.x! < a.x! + a.width! && a.y! < b.y! + b.height! && b.y! < a.y! + a.height!).toBe(false);
   });
 });

@@ -96,7 +96,8 @@ export function diagramMembers(doc: Pick<CanvasDocument, "regions" | "cards">): 
   return members;
 }
 
-const ARROW = { type: MarkerType.ArrowClosed, width: 14, height: 14 } as const;
+// Sized in pixels, not in multiples of the line width, so a thick line does not get a giant arrowhead.
+const ARROW = { type: MarkerType.ArrowClosed, width: 13, height: 13, markerUnits: "userSpaceOnUse" } as const;
 
 /**
  * Connections as edges. Arrowheads follow the connection's ends, or its kind when unset; the line style shows as a dash
