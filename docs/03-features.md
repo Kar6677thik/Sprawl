@@ -127,3 +127,42 @@ You can share a canvas, or one region of it, with someone who has no Tailscale a
   - Readers are rate-limited per address (`Api:ShareRequestsPerMinute`, default 120).
   - `Api:ShareOrigin` is the public host links are made with. Without it, links use `PublicOrigin` and open only on the tailnet.
   - A revoked, expired, malformed or unknown token, or a canvas in the trash, all give the same 404.
+- **Previews.** A pasted link unfurls as itself in chat apps and on social cards.
+  - `/s/<token>` carries its own title, description (the featured walkthrough's summary) and `og:image`.
+  - The image is `/api/v1/shared/<token>/preview.png`, 1200 × 630: a map of the regions with the tour's first step lit. The server draws it with SkiaSharp and an embedded Inter (OFL), so it needs no browser and no fontconfig.
+  - `/api/v1/shared/oembed?url=…` answers oEmbed.
+  - Revoking a link stops new previews at once. Apps that already unfurled it keep their own copy.
+- **Embedding.** `?embed=1` shows the canvas without the bar or intro, with an "open in a new tab" link.
+  - Framing is denied by default (`X-Frame-Options: DENY`, `frame-ancestors 'none'`).
+  - `Api:ShareEmbedOrigins` lists the https origins that may frame share pages. When it is set, oEmbed returns a `rich` iframe; otherwise it returns a `link` card.
+
+## 6. Presenting and demonstrating (built)
+
+Walkthroughs are stories, and a canvas can be presented to a room or a share link.
+
+- **Steps.** Each step has a kind:
+  - `message`: a packet travels the arrow.
+  - `process`, `alternate` and `parallel`.
+  - `goto`: opens another walkthrough and returns.
+  - `note`, `intro` and `conclusion`.
+
+  A step can also have `reveal` (items that appear at this step), presenter `notes` (never sent to share links), `camera` (fit, hold or overview) and marks. A walkthrough has a `summary` and `chapters`. The player adds a "meet the parts" intro and a numbered recap where they help.
+- **Player.** A strip docked to the bottom edge, with:
+  - a chapter menu and Back/Next;
+  - autoplay, timed by word count;
+  - a motion toggle that follows `prefers-reduced-motion`.
+
+  The caption sits beside the lit items. Lit arrows get a travelling colour once, in flow order. The camera glides, and pulls back on long jumps. `?w=<id>&s=<n>` links to a step. On phones the steps are a deck of cards to swipe.
+- **Presenting live.** "Go live" makes every open share link follow the owner's steps, view and laser pointer (`L`). The stream is SSE at `/api/v1/shared/<token>/live`. It is filtered to what the link may see, and it ends within a minute of a revoke.
+  - Viewers fit the presenter's view to their own screen.
+  - Panning stops following, and the presenter's next step brings viewers back.
+  - "Presenter view" opens a second window with notes, the next step and a clock.
+- **Share intro.** A share link opens on its featured walkthrough: summary, chapters, length, "Start the tour" and "Explore freely".
+- **Reading aids.**
+  - **The map.** Zoomed out, connections between regions merge into one weighted line with a count; clicking the count zooms to the pair.
+  - **The legend.** It is written from the diagram itself: shapes and line styles with the diagram's own titles and labels as examples, plus the step's scenario marks. It appears only where there is a difference to explain; `K` toggles it.
+  - **Insights.** The panel lists diagram arrows with no label or a vague one ("uses", "calls"). These are also in MCP `analyze_canvas` as `diagramIssues`.
+- **Exports.**
+  - `GET /api/v1/canvases/<id>/walkthroughs/<wt>/svg` is a self-playing SVG. It uses CSS only, so it plays as an `<img>` in a README or a slide, and holds still under reduced motion.
+  - `…/sequence` is a Mermaid sequence diagram. MCP `get_diagram` with `walkthrough` returns it too.
+  - Both are in the command palette.
