@@ -97,7 +97,8 @@ public sealed partial class BatchEngine
             // A new diagram only knows its size now; it was placed while still small. Place it again at its real size, so
             // it lands in a free spot instead of shoving every region below it down (which stacked big canvases into a column).
             foreach (var (id, anchor) in newTopRegions)
-                if (state.Regions.TryGetValue(id, out var created) && created.Placement == Placements.Auto && RegionLayouts.IsDiagram(created.Layout))
+                // Only while it is still top-level: a region nested later in the batch belongs to its parent's layout now.
+                if (state.Regions.TryGetValue(id, out var created) && created.ParentId is null && created.Placement == Placements.Auto && RegionLayouts.IsDiagram(created.Layout))
                 {
                     layout.PlaceRegion(id, anchor is not null && state.Regions.ContainsKey(anchor) ? anchor : null);
                     layout.Touch(id);

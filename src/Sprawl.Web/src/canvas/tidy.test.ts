@@ -85,3 +85,19 @@ describe("packing around a tall region", () => {
         expect(a.x! < b.x! + b.width! && b.x! < a.x! + a.width! && a.y! < b.y! + b.height! && b.y! < a.y! + a.height!).toBe(false);
   });
 });
+
+describe("Tidy is a fixed point", () => {
+  it("leaves an already tidied canvas as it is (mixed sizes, from a column)", () => {
+    const start = [
+      { id: "rg_a0000000", width: 920, height: 160, x: 0, y: 0, order: "2026-01-01T00:00:01Z" },
+      { id: "rg_b0000000", width: 1216, height: 1000, x: 0, y: 1200, order: "2026-01-01T00:00:02Z" },
+      { id: "rg_c0000000", width: 624, height: 1000, x: 0, y: 2400, order: "2026-01-01T00:00:03Z" },
+    ];
+    const first = packRegions(start).children!;
+    const moved = start.map((r) => ({ ...r, x: first.find((p) => p.id === r.id)!.x!, y: first.find((p) => p.id === r.id)!.y! }));
+    const second = packRegions(moved).children!;
+    expect(second.map((r) => [r.id, r.x, r.y])).toEqual(first.map((r) => [r.id, r.x, r.y]));
+    const height = (rs: typeof first) => Math.max(...rs.map((r) => r.y! + r.height!));
+    expect(height(second)).toBe(height(first));
+  });
+});
