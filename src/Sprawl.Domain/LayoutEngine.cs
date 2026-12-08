@@ -18,6 +18,7 @@ public static class Geometry
     public const int MinRegionHeight = Header + CompactHeight + Padding;
     public const int FrontierWidth = 2400;
     public const double TallnessLimit = 1.5;
+    public const double CanvasAspect = 1.6;
 
     public static int ContentWidth(int cols) => cols * Pitch - Gap;
     public static int MinRegionWidth(int cols) => 2 * Padding + ContentWidth(cols);
@@ -146,15 +147,25 @@ public sealed class LayoutEngine(CanvasState state)
         else if (anchorId is not null && state.Regions.TryGetValue(anchorId, out var anchor) && anchor.ParentId is null)
             (x, y) = NextTo(items, Geometry.RegionGap, BoxOf(anchor), region.W, region.H);
         else
-        {
-            var regions = items.Where(box => EntityIds.KindOf(box.Id) == EntityKind.Region).ToList();
-            var mean = regions.Count == 0 ? region.W : (int)regions.Average(box => box.W);
-            var originX = items.Count == 0 ? 0 : Math.Min(0, items.Min(box => box.X));
-            var originY = items.Count == 0 ? 0 : Math.Min(0, items.Min(box => box.Y));
-            (x, y) = Skyline(items, region.W, region.H, originX, originY,
-                Math.Max(Geometry.FrontierWidth, 3 * mean + 2 * Geometry.RegionGap), Geometry.RegionGap);
-        }
+            (x, y) = Frontier(items, region.W, region.H);
         state.Regions[regionId] = region with { X = x, Y = y };
+    }
+
+    /// <summary>
+    /// The frontier spot for a top-level region: bottom-left skyline packing, in rows as wide as a 16:10 canvas of everything
+    /// placed needs, so big diagram regions pack into a grid instead of stacking into one tall column.
+    /// </summary>
+    private static (int X, int Y) Frontier(List<Box> items, int width, int height)
+    {
+        var regions = items.Where(box => EntityIds.KindOf(box.Id) == EntityKind.Region).ToList();
+        var mean = regions.Count == 0 ? width : (int)regions.Average(box => box.W);
+        var area = regions.Sum(box => (double)(box.W + Geometry.RegionGap) * (box.H + Geometry.RegionGap))
+                   + (double)(width + Geometry.RegionGap) * (height + Geometry.RegionGap);
+        var balanced = (int)Math.Sqrt(Geometry.CanvasAspect * area);
+        var originX = items.Count == 0 ? 0 : Math.Min(0, items.Min(box => box.X));
+        var originY = items.Count == 0 ? 0 : Math.Min(0, items.Min(box => box.Y));
+        return Skyline(items, width, height, originX, originY,
+            Math.Max(Math.Max(Geometry.FrontierWidth, 3 * mean + 2 * Geometry.RegionGap), balanced), Geometry.RegionGap);
     }
 
     /// <summary>Pairs of items that overlap within the same container (only possible between manual items).</summary>
@@ -239,7 +250,15 @@ public sealed class LayoutEngine(CanvasState state)
                 var (mover, anchor) = current.Manual ? (latest, current)
                     : latest.Manual ? (current, latest)
                     : latest.Y >= current.Y ? (latest, current) : (current, latest);
-                MoveTo(mover.Id, mover.X, anchor.Bottom + gap);
+                if (container == CanvasContainer && IsDiagramRegion(mover.Id) | IsDiagramRegion(anchor.Id))
+                {
+                    // A top-level region displaced by a diagram (or itself a diagram) takes the next free spot on the frontier.
+                    // Diagrams grow to thousands of pixels wide; pushing their neighbours straight down cascades, and a big
+                    // canvas ends up as one tall column. Card regions grow a little at a time and keep the gentler push down.
+                    var (fx, fy) = Frontier([.. Children(container).Where(box => box.Id != mover.Id)], mover.W, mover.H);
+                    MoveTo(mover.Id, fx, fy);
+                }
+                else MoveTo(mover.Id, mover.X, anchor.Bottom + gap);
                 queue.Enqueue(mover.Id);
                 if (mover.Id == id) break;
             }
@@ -307,6 +326,9 @@ public sealed class LayoutEngine(CanvasState state)
         }
         return (x, y, Math.Abs(x - startX) + Math.Abs(y - startY));
     }
+
+    private bool IsDiagramRegion(string id) =>
+        EntityIds.KindOf(id) == EntityKind.Region && state.Regions.TryGetValue(id, out var region) && RegionLayouts.IsDiagram(region.Layout);
 
     private static bool Overlaps(Box a, Box b, int gap) =>
         a.X < b.Right + gap && b.X < a.Right + gap && a.Y < b.Bottom + gap && b.Y < a.Bottom + gap;

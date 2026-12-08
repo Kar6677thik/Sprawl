@@ -14,7 +14,12 @@ export function FloatingEdge({ id, source, target, markerEnd, markerStart, style
     w: node.measured.width ?? node.width ?? 0,
     h: node.measured.height ?? node.height ?? 0,
   });
-  const { sx, sy, sourceSide, tx, ty, targetSide } = floatingEndpoints(rect(from), rect(to));
+  const floating = floatingEndpoints(rect(from), rect(to));
+  const { sourceSide, targetSide } = floating;
+  // Diagram edges leave and enter at the middle of a side, as in draw.io: that is where a diamond, circle or hexagon actually has
+  // an edge (its tips). The point where the line between centres crosses the bounding box can be empty space beside the shape.
+  const { x: sx, y: sy } = data?.["orthogonal"] ? sideMiddle(rect(from), sourceSide) : { x: floating.sx, y: floating.sy };
+  const { x: tx, y: ty } = data?.["orthogonal"] ? sideMiddle(rect(to), targetSide) : { x: floating.tx, y: floating.ty };
   const ends = {
     sourceX: sx, sourceY: sy, sourcePosition: POSITION[sourceSide],
     targetX: tx, targetY: ty, targetPosition: POSITION[targetSide],
@@ -36,6 +41,15 @@ export function FloatingEdge({ id, source, target, markerEnd, markerStart, style
       interactionWidth={interactionWidth ?? 14}
     />
   );
+}
+
+function sideMiddle(r: Rect, side: Side): { x: number; y: number } {
+  switch (side) {
+    case "top": return { x: r.x + r.w / 2, y: r.y };
+    case "bottom": return { x: r.x + r.w / 2, y: r.y + r.h };
+    case "left": return { x: r.x, y: r.y + r.h / 2 };
+    default: return { x: r.x + r.w, y: r.y + r.h / 2 };
+  }
 }
 
 export const edgeTypes = { floating: FloatingEdge };

@@ -161,7 +161,7 @@ export function useCanvas(id: string) {
     const plan = planTidy(current, scope);
     if (!plan) { say("Nothing to tidy here."); return; }
     try {
-      const items = tidyItems(plan, await layout(plan.graph));
+      const items = tidyItems(plan, plan.packed ?? await layout(plan.graph));
       const result = await write([{ type: "setLayout", items }], items.map((item) => item.id), "tidy");
       if (result?.changed) say(result.summary, { action: { label: "Undo", run: () => void undoVersion(result.version) } });
       else if (result) say("Already tidy.");

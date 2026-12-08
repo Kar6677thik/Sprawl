@@ -301,8 +301,32 @@ function Flow({ canvas, initialFocus }: Props) {
     if (node.type === "region") return lit.nodes.has(node.id) ? { ...node, className: `${node.className ?? ""} is-lit${marked}` } : node;
     return { ...node, className: `${node.className ?? ""} ${lit.nodes.has(node.id) ? "is-lit" : "is-dim"}${marked}` };
   }), [lit, marks, quizNodes]);
-  const quizEdges = useMemo(() => !quizzed ? edges : edges.map((edge) => quizzed.has(edge.source) && quizzed.has(edge.target)
-    ? { ...edge, className: `${edge.className ?? ""} is-quiz` } : edge), [edges, quizzed]);
+  // Connections between two different top-level regions run across everything in between, so they stay faint until a card or
+  // region at either end is selected.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const onSelectionChange = useCallback(({ nodes: chosen }: { nodes: Node[] }) => {
+    setPicked((before) => {
+      const next = new Set(chosen.map((n) => n.id));
+      return next.size === before.size && [...next].every((id) => before.has(id)) ? before : next;
+    });
+  }, []);
+  const crossEdges = useMemo(() => {
+    const regions = new Map(doc.regions.map((r) => [r.id, r]));
+    const cards = new Map(doc.cards.map((c) => [c.id, c]));
+    const top = (id: string) => {
+      const regionId = cards.get(id)?.regionId ?? (regions.has(id) ? id : null);
+      return regionId ? regions.get(regionId)?.parentId ?? regionId : null;
+    };
+    const inside = (id: string, region: string | null) => !!region && (id === region || top(id) === region);
+    return edges.map((edge) => {
+      const [a, b] = [top(edge.source), top(edge.target)];
+      if (!a || !b || a === b) return edge;
+      const active = [...picked].some((id) => id === edge.source || id === edge.target || inside(edge.source, id) || inside(edge.target, id));
+      return { ...edge, className: `${edge.className ?? ""} is-cross${active ? " is-active" : ""}` };
+    });
+  }, [doc.cards, doc.regions, edges, picked]);
+  const quizEdges = useMemo(() => !quizzed ? crossEdges : crossEdges.map((edge) => quizzed.has(edge.source) && quizzed.has(edge.target)
+    ? { ...edge, className: `${edge.className ?? ""} is-quiz` } : edge), [crossEdges, quizzed]);
   const shownEdges = useMemo(() => !lit ? quizEdges : quizEdges.map((edge) => {
     const mark = marks.get(edge.id);
     if (mark) return { ...edge, animated: mark.state !== "down" && mark.state !== "removed", className: `${edge.className ?? ""} is-lit mark-${mark.state}`, ...(mark.note ? { label: mark.note } : {}) };
@@ -625,6 +649,7 @@ function Flow({ canvas, initialFocus }: Props) {
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={onNodeClick}
+          onSelectionChange={onSelectionChange}
           onNodeDoubleClick={onNodeDoubleClick}
           onPaneClick={() => setConnectFrom(null)}
           fitView
