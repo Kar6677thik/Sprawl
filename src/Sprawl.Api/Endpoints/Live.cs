@@ -102,8 +102,22 @@ public static class Live
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache, no-transform";
         context.Response.Headers["X-Accel-Buffering"] = "no";
+        // The region may have moved (or the walkthroughs changed) since the scope was taken: never judge a position by a stale
+        // origin. A version read is one small query; reopening happens only when something changed. False: the link has closed.
+        async Task<bool> Fresh()
+        {
+            var version = await shares.VersionOf(canvasId, ct);
+            if (version == scopeVersion) return true;
+            var again = version is null ? null : await shares.OpenAt(token, ct);
+            if (again is null) return false;
+            scope = Scope.Of(again.Value.Document, again.Value.OriginX, again.Value.OriginY);
+            scopeVersion = again.Value.Document.Version;
+            return true;
+        }
         using var subscription = hub.Subscribe(canvasId);
-        var lastSent = hub.Current(canvasId) is { } now ? scope.Filter(now) : new LiveState(Live: false);
+        var current = hub.Current(canvasId);
+        if (current is { Live: true } && !await Fresh()) { await Send(context, new LiveState(Live: false), ct); return; }
+        var lastSent = current is not null ? scope.Filter(current) : new LiveState(Live: false);
         await Send(context, lastSent, ct);
         var checkedAt = DateTimeOffset.UtcNow;
         while (!ct.IsCancellationRequested)
@@ -131,19 +145,7 @@ public static class Live
                 await context.Response.Body.FlushAsync(ct);
                 continue;
             }
-            if (next.Live)
-            {
-                // The region may have moved (or the walkthroughs changed) since the scope was taken: never judge a position by a
-                // stale origin. A version read is one small query; reopening happens only when something changed.
-                var version = await shares.VersionOf(canvasId, ct);
-                if (version != scopeVersion)
-                {
-                    var again = version is null ? null : await shares.OpenAt(token, ct);
-                    if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
-                    scope = Scope.Of(again.Value.Document, again.Value.OriginX, again.Value.OriginY);
-                    scopeVersion = again.Value.Document.Version;
-                }
-            }
+            if (next.Live && !await Fresh()) { await Send(context, new LiveState(Live: false), ct); return; }
             lastSent = next.Live ? scope.Filter(next) : new LiveState(Live: false);
             await Send(context, lastSent, ct);
         }
