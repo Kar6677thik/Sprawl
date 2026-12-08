@@ -53,12 +53,12 @@ public static class Shares
         // unfurled it keep their own copy: that is theirs to expire.
         shared.MapGet("/preview.png", async (string token, ShareStore shares, HttpContext context, CancellationToken ct) =>
         {
-            var (document, _) = await shares.Open(token, ct) ?? throw Closed();
+            var (document, shareId) = await shares.Open(token, ct) ?? throw Closed();
             var etag = $"\"p{document.Version}\"";
             context.Response.Headers.ETag = etag;
             context.Response.Headers.CacheControl = "public, no-cache";
             if (context.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
-            return Results.File(SharePreview.Render(document), "image/png");
+            return Results.File(Rendered(shareId, document), "image/png");
         });
         shared.MapGet("/widgets/{cardId}", async (string token, string cardId, string? theme, ShareStore shares, HttpContext context, CancellationToken ct) =>
         {
@@ -66,6 +66,34 @@ public static class Shares
             var card = document.Cards.FirstOrDefault(c => c.Id == cardId && c.Kind == CardKinds.Widget) ?? throw SprawlException.NotFound("No such widget in this share.");
             return Widgets.Serve(context, card, theme);
         });
+    }
+
+    // Drawing a preview costs real CPU, and anyone with the link may ask for it repeatedly: each (link, canvas version) is drawn
+    // once and kept. Concurrent first requests share one drawing. Small and bounded (a preview is ~50-100 KB): when full, start over.
+    private const int PreviewsKept = 64;
+    private static readonly Dictionary<(string Share, long Version), Lazy<byte[]>> Previews = [];
+    private static readonly Lock PreviewsGate = new();
+
+    private static byte[] Rendered(string shareId, CanvasDocument document)
+    {
+        var key = (shareId, document.Version);
+        Lazy<byte[]>? drawing;
+        lock (PreviewsGate)
+        {
+            if (!Previews.TryGetValue(key, out drawing))
+            {
+                // Starting over never hurts a drawing in progress: whoever holds it still gets its result.
+                if (Previews.Count >= PreviewsKept) Previews.Clear();
+                Previews[key] = drawing = new Lazy<byte[]>(() => SharePreview.Render(document));
+            }
+        }
+        try { return drawing.Value; }
+        catch
+        {
+            // A failed drawing is not kept, and only that one goes: a newer attempt under the same key stays.
+            lock (PreviewsGate) if (Previews.TryGetValue(key, out var kept) && ReferenceEquals(kept, drawing)) Previews.Remove(key);
+            throw;
+        }
     }
 
     /// <summary>
