@@ -31,6 +31,7 @@ builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<CanvasStore>();
 builder.Services.AddSingleton<ReviewStore>();
 builder.Services.AddSingleton<ShareStore>();
+builder.Services.AddSingleton<Sprawl.Api.Endpoints.LiveHub>();
 builder.Services.AddSingleton<CrossLinks>();
 builder.Services.AddSingleton<CanvasWriter>();
 builder.Services.AddSingleton<CanvasEventHub>();
@@ -166,6 +167,7 @@ app.MapSessions(app.Environment);
 app.MapCanvases();
 app.MapWidgets();
 app.MapShares();
+app.MapLive();
 app.MapFallback("/api/{**path}", () => Results.Problem(statusCode: 404, detail: "No such API route.",
     extensions: new Dictionary<string, object?> { ["code"] = ErrorCodes.NotFound })).AllowAnonymous();
 

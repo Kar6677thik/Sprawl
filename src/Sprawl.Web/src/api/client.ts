@@ -1,4 +1,4 @@
-import type { CreatedShare, ShareLink, BatchRequest, BatchResult, CanvasDocument, CanvasInsights, CardContext, LinkTarget, ReviewGrade, ReviewQueue, ReviewState, CanvasSummary, HistoryEntry, SearchResult, Session } from "./types";
+import type { LiveState, CreatedShare, ShareLink, BatchRequest, BatchResult, CanvasDocument, CanvasInsights, CardContext, LinkTarget, ReviewGrade, ReviewQueue, ReviewState, CanvasSummary, HistoryEntry, SearchResult, Session } from "./types";
 
 /** A refused request, carrying the API's stable problem `code` (see ErrorCodes in Sprawl.Contracts). */
 export class ApiError extends Error {
@@ -76,6 +76,9 @@ export class SprawlClient {
   shares = (canvasId: string) => this.json<ShareLink[]>("GET", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares`);
   createShare = (canvasId: string, request: { region?: string; expiresInDays?: number; label?: string }) =>
     this.json<CreatedShare>("POST", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares`, request);
+  /** Live presenting: broadcast a moment to share-link viewers (returns how many follow), or end it. */
+  goLive = (canvasId: string, state: LiveState) => this.json<{ viewers: number }>("POST", `/api/v1/canvases/${encodeURIComponent(canvasId)}/live`, state);
+  endLive = (canvasId: string) => this.json<void>("DELETE", `/api/v1/canvases/${encodeURIComponent(canvasId)}/live`);
   revokeShare = (canvasId: string, shareId: string) =>
     this.json<void>("DELETE", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares/${encodeURIComponent(shareId)}`);
 

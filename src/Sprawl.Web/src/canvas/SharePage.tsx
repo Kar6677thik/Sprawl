@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { CanvasView } from "./CanvasView";
 import { useSharedCanvas } from "./useSharedCanvas";
 import { ThemeButton } from "../theme/ThemeButton";
+import { ago } from "./Intro";
 
 /** A canvas opened from a share link: read-only, no sign-in, nothing but what was shared. */
 export function SharePage({ token }: { token: string }) {
@@ -14,13 +15,12 @@ export function SharePage({ token }: { token: string }) {
       <header className="bar">
         <div className="bar-title">
           <h1>{doc?.meta.title ?? (canvas.error ? "Link not available" : "Loading…")}</h1>
-          {doc && <span className="bar-meta">Read-only · {doc.cards.length} cards</span>}
+          {doc && <span className="bar-meta" title="A live, read-only copy: it follows the owner's changes">Read-only · updated {ago(doc.updatedAt)}</span>}
         </div>
-        <span className="share-badge" title="You are viewing a read-only copy shared from Sprawl">Shared with you</span>
         <ThemeButton />
       </header>
       {canvas.error && !doc && <p className="empty">This link doesn't open anything. It may have been revoked or have expired.</p>}
-      {doc && <CanvasView canvas={canvas} readOnly widgetUrl={widgetUrl} />}
+      {doc && <CanvasView canvas={canvas} readOnly widgetUrl={widgetUrl} intro follow={token} />}
     </div>
   );
 }

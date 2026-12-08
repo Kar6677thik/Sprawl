@@ -401,3 +401,13 @@ export interface CreatedShare {
   share: ShareLink;
   url: string;
 }
+
+/** A live presentation's moment: the step showing, the part of the canvas in view, the laser (canvas coordinates). */
+export interface LiveState {
+  walkthrough?: string | null;
+  step?: number | null;
+  view?: { x: number; y: number; w: number; h: number } | null;
+  pointer?: { x: number; y: number } | null;
+  live: boolean;
+  presenter?: string | null;
+}

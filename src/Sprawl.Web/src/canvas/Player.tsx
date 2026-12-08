@@ -28,8 +28,9 @@ interface Props {
   returnTitle: string | null;
   /** Owner only: open the presenter window (notes, next step, timer). */
   onPresenter?: (() => void) | undefined;
-  /** Live presenting: shown in the strip while the audience follows. */
+  /** Live presenting: shown in the strip while the audience follows; or the way to start. */
   live?: { viewers: number; onStop: () => void } | undefined;
+  onGoLive?: (() => void) | undefined;
   motion: boolean;
   onMotion: (on: boolean) => void;
 }
@@ -43,7 +44,7 @@ const GAP = 28;
  * above the strip. The strip is flat: one surface, one top rule, no shadow, nothing floating.
  */
 export function Player(props: Props) {
-  const { walkthrough, steps, index, box, onStep, onNext, onExit, playing, onPlay, wandered, onResume, gotoTitle, returnTitle, onPresenter, live, motion, onMotion } = props;
+  const { walkthrough, steps, index, box, onStep, onNext, onExit, playing, onPlay, wandered, onResume, gotoTitle, returnTitle, onPresenter, live, onGoLive, motion, onMotion } = props;
   const step = steps[index];
   const [menu, setMenu] = useState(false);
   const chapter = chapterAt(walkthrough, steps, index);
@@ -75,6 +76,7 @@ export function Player(props: Props) {
           {live && <span className="player-live">Live · {live.viewers === 1 ? "1 viewer" : `${live.viewers} viewers`} <button type="button" className="quiet small" onClick={live.onStop}>Stop</button></span>}
           <button type="button" className="quiet small" aria-pressed={playing} onClick={() => onPlay(!playing)}>{playing ? "Pause" : "Autoplay"}</button>
           <button type="button" className="quiet small" aria-pressed={!motion} title="Motion: camera moves and travelling colour" onClick={() => onMotion(!motion)}>{motion ? "Still" : "Motion"}</button>
+          {onGoLive && <button type="button" className="quiet small" title="Everyone with a share link follows your steps, view and laser" onClick={onGoLive}>Go live</button>}
           {onPresenter && <button type="button" className="quiet small" onClick={onPresenter}>Presenter view</button>}
           <button type="button" className="quiet small" onClick={onExit}>Exit <kbd>Esc</kbd></button>
         </div>

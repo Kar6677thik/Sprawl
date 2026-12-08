@@ -95,6 +95,54 @@ public sealed class ShareTests : IDisposable
     }
 
     [Fact]
+    public async Task Viewers_follow_a_live_presentation_but_a_region_link_learns_nothing_outside_its_region()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var batch = await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+        [
+            new AddWalkthroughIntent("Public part", "Open tour", [new WalkthroughStep("Here.", ["Visible idea"])], Ref: "open"),
+            new AddWalkthroughIntent("Private part", "Secret tour", [new WalkthroughStep("Hidden.", ["Secret idea"])], Ref: "secret"),
+        ]), Api.Json);
+        var refs = (await batch.Read<BatchResult>()).Refs;
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var region = (await (await owner.GetAsync($"/api/v1/canvases/{canvasId}")).Read<CanvasDocument>()).Regions.Single(r => r.Title == "Public part");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var stream = await Public().GetAsync($"/api/v1/shared/{Token(share)}/live", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        Assert.Equal("text/event-stream", stream.Content.Headers.ContentType?.MediaType);
+        using var reader = new StreamReader(await stream.Content.ReadAsStreamAsync(timeout.Token));
+        async Task<LiveState> Next()
+        {
+            for (;;)
+            {
+                var line = await reader.ReadLineAsync(timeout.Token) ?? throw new InvalidOperationException("The stream ended.");
+                if (line.StartsWith("data: ", StringComparison.Ordinal)) return System.Text.Json.JsonSerializer.Deserialize<LiveState>(line[6..], Api.Json)!;
+            }
+        }
+        Assert.False((await Next()).Live); // nobody is presenting yet
+
+        var inside = new LivePoint(region.X + 10, region.Y + 10);
+        var ack = await (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live",
+            new LiveState(refs["secret"], 0, new LiveView(region.X, region.Y, region.W, region.H), new LivePoint(-90000, -90000)), Api.Json)).Read<LiveAck>();
+        Assert.Equal(1, ack.Viewers);
+        var hidden = await Next();
+        Assert.True(hidden.Live);
+        Assert.Null(hidden.Walkthrough); // the private tour is not named
+        Assert.Null(hidden.Pointer);     // nor where the presenter points far outside the region
+        Assert.NotNull(hidden.View);
+
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(refs["open"], 0, null, inside), Api.Json);
+        var shown = await Next();
+        Assert.Equal(refs["open"], shown.Walkthrough);
+        Assert.Equal(0, shown.Step);
+        Assert.Equal(inside, shown.Pointer);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/live")).StatusCode);
+        Assert.False((await Next()).Live);
+        Assert.Equal(HttpStatusCode.Forbidden, (await factory.Device().PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(), Api.Json)).StatusCode);
+    }
+
+    [Fact]
     public async Task Links_stop_working_when_revoked_or_expired_and_bad_requests_are_refused()
     {
         var (owner, canvasId, _) = await Seed();

@@ -443,7 +443,6 @@ input::placeholder { color: var(--text-faint); }
 .share-what { font-size: 13px; font-weight: 550; }
 .share-when { grid-row: 2; color: var(--text-faint); font-size: 12px; }
 .share-list li button { grid-row: 1 / span 2; grid-column: 2; }
-.share-badge { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 550; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
 .canvas-page.is-shared .bar-title { min-width: 0; }
 
 .canvas-page.is-shared .react-flow__handle.port { display: none; }
@@ -452,3 +451,33 @@ input::placeholder { color: var(--text-faint); }
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) { opacity: 0.14; }
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) .react-flow__edge-text,
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) .react-flow__edge-textbg { display: none; }
+
+/* A share link's intro: docked to the left edge over the canvas's own map. One action, the chapters as a real list. */
+.intro {
+  position: absolute; top: 0; left: 0; bottom: 0; z-index: 10; width: min(400px, 100%); overflow-y: auto;
+  padding: 28px 24px 20px; background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.intro h2 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 650; }
+.intro-summary { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text); }
+.intro-meta { margin: 0; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.intro-chapters, .intro-others { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--border); }
+.intro-chapters li, .intro-others li { border-bottom: 1px solid var(--border); }
+.intro-chapters button, .intro-others button {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%;
+  padding: 10px 2px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 15px;
+}
+.intro-others button { grid-template-columns: minmax(0, 1fr) auto; font-size: 14px; }
+.intro-chapters button:hover .intro-label, .intro-others button:hover .intro-label { text-decoration: underline; text-underline-offset: 3px; }
+.intro-n { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.intro-count { color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.intro-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.intro-actions .primary { padding: 9px 16px; font-size: 15px; }
+.intro-actions kbd { margin-left: 4px; }
+.intro-more { margin: 14px 0 0; font-size: 14px; font-weight: 600; }
+.intro-keys { margin: auto 0 0; padding-top: 12px; font-size: 13px; color: var(--text-muted); }
+@media (max-width: 720px) {
+  .intro { top: auto; width: 100%; max-height: 72%; border-right: 0; border-top: 1px solid var(--border); padding: 18px 16px; }
+  .intro h2 { font-size: 22px; }
+  .intro-keys { display: none; }
+}

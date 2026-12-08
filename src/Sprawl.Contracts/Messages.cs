@@ -193,3 +193,16 @@ public sealed record CreateShareRequest(string? Region = null, int? ExpiresInDay
 
 /// <summary>A new link: <c>Url</c> carries the token and is shown this once.</summary>
 public sealed record CreatedShare(ShareLink Share, string Url);
+
+/// <summary>
+/// A live presentation's moment, broadcast by the owner to everyone holding a share link: which walkthrough step is showing,
+/// the part of the canvas in view and the laser pointer (canvas coordinates). <paramref name="Live"/> false ends it.
+/// </summary>
+public sealed record LiveState(string? Walkthrough = null, int? Step = null, LiveView? View = null, LivePoint? Pointer = null, bool Live = true, string? Presenter = null);
+
+public sealed record LiveView(double X, double Y, double W, double H);
+
+public sealed record LivePoint(double X, double Y);
+
+/// <summary>How many share-link viewers are following.</summary>
+public sealed record LiveAck(int Viewers);
