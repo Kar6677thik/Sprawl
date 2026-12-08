@@ -5,11 +5,16 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <!-- Share-link preview images (og:image). NoDependencies: no fontconfig in the runtime image; fonts are embedded. -->
+    <PackageReference Include="SkiaSharp" Version="4.157.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.157.0" />
     <ProjectReference Include="../Sprawl.Domain/Sprawl.Domain.csproj" />
     <ProjectReference Include="../Sprawl.Contracts/Sprawl.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" />
+    <!-- Inter (SIL Open Font License 1.1, Assets/Fonts/Inter-LICENSE.txt) for preview images. -->
+    <EmbeddedResource Include="Assets/Fonts/*.ttf" />
     <!-- The sample canvas seeded into an empty Development database. -->
     <None Include="../../samples/seed/*.json" Link="Seed/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -759,6 +759,24 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
     ...walkthroughs.map((w) => ({ id: `walk-delete:${w.id}`, group: "Walkthroughs", label: `Delete walkthrough: ${w.title}`, run: () => void canvas.write([{ type: "deleteWalkthrough", id: w.id }], [w.id]) })),
     { id: "quiz", group: "Learn", label: "Quiz me on the selected region", hint: "labels hidden; click to check", keys: "Q", run: startQuiz },
     { id: "sketch", group: "Actions", label: sketch ? "Clean style" : "Sketch style", hint: "hand-drawn look", run: toggleSketch },
+    ...(() => {
+      // The walkthrough being played, else the canvas's first.
+      const tour = (walking ? walkthroughs.find((w) => w.id === walking.id) : undefined) ?? walkthroughs[0];
+      if (!tour || readOnly) return [];
+      const base = `/api/v1/canvases/${encodeURIComponent(doc.meta.id)}/walkthroughs/${encodeURIComponent(tour.id)}`;
+      return [
+        { id: "walk-svg", group: "Walkthroughs", label: `Export "${tour.title}" as an animated SVG`, hint: "plays by itself in a README, wiki or slide", run: () => {
+          const link = document.createElement("a");
+          link.href = `${base}/svg`;
+          link.download = `${tour.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-") || "walkthrough"}.svg`;
+          link.click();
+        } },
+        { id: "walk-sequence", group: "Walkthroughs", label: `Copy "${tour.title}" as a sequence diagram`, hint: "Mermaid", run: () => void fetch(`${base}/sequence`)
+          .then((r) => (r.ok ? r.text() : Promise.reject(new Error())))
+          .then((text) => navigator.clipboard.writeText(text))
+          .then(() => canvas.say("Copied the walkthrough as a Mermaid sequence diagram."), () => canvas.say("Could not copy the sequence diagram.")) },
+      ];
+    })(),
     { id: "share", group: "Actions", label: "Share read-only link…", hint: "a canvas or one region, no sign-in needed", run: () => setSharing(true) },
     { id: "present", group: "Actions", label: "Present", hint: "regions one by one", keys: "P", run: () => present(0) },
     ...(readOnly ? [] : [presenter.live
@@ -775,7 +793,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
     { id: "home", group: "Actions", label: "All canvases", run: () => navigate("/") },
     { id: "backup", group: "Actions", label: "Back up now", hint: "verified copy of every canvas", run: () => void api.backupNow()
       .then((r) => canvas.say(`Backed up: ${r.file}`), (e: unknown) => canvas.say(e instanceof Error ? e.message : "Backup failed.")) },
-  ], [canvas, doc.meta.id, doc.regions, laser, presenter.live, presenter.start, presenter.stop, readOnly, sketch, startQuiz, toggleSketch, walk, walkthroughs, download, editMermaid, exportPng, flow, openPalette, present, saved, selectedRegion, setLayout, startCard, tidySelection]);
+  ], [canvas, doc.meta.id, doc.regions, laser, walking, presenter.live, presenter.start, presenter.stop, readOnly, sketch, startQuiz, toggleSketch, walk, walkthroughs, download, editMermaid, exportPng, flow, openPalette, present, saved, selectedRegion, setLayout, startCard, tidySelection]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

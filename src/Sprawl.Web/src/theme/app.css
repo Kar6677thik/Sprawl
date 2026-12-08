@@ -495,3 +495,13 @@ input::placeholder { color: var(--text-faint); }
 }
 .bundle-count:hover { border-color: var(--accent); color: var(--accent); }
 .bundle-count:focus-visible { outline: calc(2px / max(var(--sprawl-zoom, 1), 0.05)) solid var(--accent); }
+
+/* ?embed=1: a share page framed in someone else's page. */
+.canvas-page.is-embed { height: 100vh; }
+.embed-open {
+  position: absolute; right: 10px; top: 10px; z-index: 7; display: inline-flex; gap: 6px; align-items: center; max-width: 60%;
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
+  font-size: 12px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+.embed-open:hover { border-color: var(--accent); color: var(--accent); }
+.embed-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

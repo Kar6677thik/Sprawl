@@ -118,10 +118,12 @@ app.Use(async (context, next) =>
     var headers = context.Response.Headers;
     headers.XContentTypeOptions = "nosniff";
     headers["Referrer-Policy"] = "no-referrer";
-    headers.XFrameOptions = "DENY";
+    // Share pages may be framed only by the origins the owner listed (Api:ShareEmbedOrigins); everything else, never.
+    var embeddable = apiSettings.ShareEmbedOrigins.Length > 0 && context.Request.Path.StartsWithSegments("/s");
+    if (!embeddable) headers.XFrameOptions = "DENY";
     if (context.Request.Path.StartsWithSegments("/api")) headers.CacheControl = "no-store";
     else headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+        $"connect-src 'self'; frame-ancestors {(embeddable ? string.Join(' ', apiSettings.ShareEmbedOrigins) : "'none'")}; base-uri 'none'; form-action 'self'";
     var listeners = context.RequestServices.GetRequiredService<Listeners>();
     if (requireHttps && !context.Request.IsHttps && !listeners.IsDevice(context) && !context.Request.Path.StartsWithSegments("/health"))
     {
@@ -168,6 +170,7 @@ app.MapCanvases();
 app.MapWidgets();
 app.MapShares();
 app.MapLive();
+app.MapOEmbed();
 app.MapFallback("/api/{**path}", () => Results.Problem(statusCode: 404, detail: "No such API route.",
     extensions: new Dictionary<string, object?> { ["code"] = ErrorCodes.NotFound })).AllowAnonymous();
 
@@ -183,6 +186,13 @@ if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Env
     };
     app.UseDefaultFiles();
     app.UseStaticFiles(spaFiles);
+    // A share link's page carries its own title and preview image, for chat apps and social cards that unfurl it.
+    var shell = File.ReadAllText(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html"));
+    app.MapGet("/s/{token}", async (string token, ShareStore shares, IOptions<ApiOptions> options, HttpContext context, CancellationToken ct) =>
+    {
+        context.Response.Headers.CacheControl = "no-cache";
+        return Results.Content(await Shares.SharePage(shell, token, shares, options.Value, ct), "text/html; charset=utf-8");
+    }).AllowAnonymous().RequireRateLimiting(Shares.RateLimit);
     app.MapFallbackToFile("index.html", spaFiles).AllowAnonymous();
 }
 
@@ -194,6 +204,11 @@ static void ValidateSecurityConfiguration(ApiOptions api, AuthOptions auth, IHos
         throw new InvalidOperationException("Auth:DevAutoSignIn is allowed only in the Development environment.");
     if (api.SeedSample && !environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
         throw new InvalidOperationException("Api:SeedSample is allowed only in Development.");
+    // Checked everywhere, Development too: each origin is written into a CSP header verbatim.
+    foreach (var embedOrigin in api.ShareEmbedOrigins)
+        if (!Uri.TryCreate(embedOrigin, UriKind.Absolute, out var embed) || embed.Scheme != Uri.UriSchemeHttps || embed.AbsolutePath != "/"
+            || embed.Query.Length > 0 || embed.UserInfo.Length > 0 || !embedOrigin.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '/' or '.' or '-'))
+            throw new InvalidOperationException($"Api:ShareEmbedOrigins must list https origins; '{embedOrigin}' is not one.");
     if (environment.IsDevelopment() || environment.IsEnvironment("Testing")) return;
     if (string.IsNullOrWhiteSpace(auth.CredentialFile)) throw new InvalidOperationException("Auth:CredentialFile is required outside Development.");
     if (string.IsNullOrWhiteSpace(auth.TotpFile)) throw new InvalidOperationException("Auth:TotpFile is required outside Development.");

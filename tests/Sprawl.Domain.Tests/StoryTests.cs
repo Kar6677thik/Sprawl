@@ -90,4 +90,47 @@ public sealed class StoryTests
             issues.Select(i => (i.Code, i.Connection.FromTitle, i.Connection.ToTitle)));
         Assert.All(issues.Take(2), i => Assert.Equal("Reads", i.RegionTitle));
     }
+
+    [Fact]
+    public void A_walkthrough_exports_as_a_self_playing_svg_and_a_sequence_diagram()
+    {
+        var canvas = new Sandbox();
+        canvas.Run(Mcp, new AddDiagramIntent("Reads", "flowchart LR\n  web((Browser)) -->|GET /orders| api[API]\n  api -.->|lookup| cache[(Cache)]\n  api --> db[(Database)]", "d"));
+        canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "A read",
+        [
+            new WalkthroughStep("The **browser** asks the API.", ["Browser", "API"], Kind: "message"),
+            new WalkthroughStep("Cache first <script>", ["API", "Cache"], Kind: "alternate"),
+            new WalkthroughStep("Else the database.", ["API", "Database"], Kind: "alternate"),
+            new WalkthroughStep("That is all."),
+        ], Summary: "How a read finds its data."));
+        var state = canvas.State;
+        var tour = state.Walkthroughs.Values.Single();
+
+        var svg = WalkthroughExport.AnimatedSvg(state, tour);
+        var doc = System.Xml.Linq.XDocument.Parse(svg); // well-formed, untrusted text escaped
+        Assert.Equal("A read", doc.Root!.Elements().First(e => e.Name.LocalName == "title").Value);
+        Assert.Contains("1. The browser asks the API. 2. Cache first <script>", doc.Root.Elements().First(e => e.Name.LocalName == "desc").Value);
+        Assert.Contains("@keyframes c3", svg);
+        Assert.Contains($"[data-id=\"{canvas.Card("Browser").Id}\"]", svg);
+        Assert.Contains("prefers-reduced-motion", svg);
+        Assert.DoesNotContain("<script", svg);
+
+        var sequence = WalkthroughExport.Sequence(state, tour);
+        Assert.Equal(string.Join("\n",
+            "sequenceDiagram",
+            "    title A read",
+            "    participant P1 as Browser",
+            "    participant P2 as API",
+            "    participant P3 as Cache",
+            "    participant P4 as Database",
+            "    Note over P1,P2: The browser asks the API.",
+            "    P1->>P2: GET /orders",
+            "    alt Cache first <script>",
+            "    P2-->>P3: lookup",
+            "    else Else the database.",
+            "    P2->>P4: ",
+            "    end",
+            "    Note over P1: That is all.",
+            ""), sequence);
+    }
 }

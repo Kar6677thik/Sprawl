@@ -72,6 +72,25 @@ public static class CanvasEndpoints
             return Results.Text(SvgRenderer.Render(state, region), "image/svg+xml; charset=utf-8");
         });
 
+        // A walkthrough out of Sprawl: a self-playing SVG (plays as an image, in a README or a slide), or a Mermaid sequence diagram.
+        api.MapGet("/canvases/{id}/walkthroughs/{walkthroughId}/{format}", async (string id, string walkthroughId, string format, CanvasStore store, HttpContext context, CancellationToken ct) =>
+        {
+            var (row, state) = await store.Current(id, ct);
+            var walkthrough = state.Walkthroughs.GetValueOrDefault(walkthroughId) ?? throw SprawlException.NotFound($"No walkthrough {walkthroughId} on canvas {id}.");
+            context.Response.Headers.ETag = Http.ETag(row.Version);
+            switch (format)
+            {
+                case "svg":
+                    context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+                    context.Response.Headers.ContentDisposition = $"inline; filename=\"{FileName(walkthrough.Title)}.svg\"";
+                    return Results.Text(WalkthroughExport.AnimatedSvg(state, walkthrough), "image/svg+xml; charset=utf-8");
+                case "sequence":
+                    return Results.Text(WalkthroughExport.Sequence(state, walkthrough), "text/plain; charset=utf-8");
+                default:
+                    throw SprawlException.NotFound("Walkthroughs export as svg or sequence.");
+            }
+        });
+
         api.MapGet("/canvases/{id}/regions/{regionId}/view", async (string id, string regionId, CanvasStore store, HttpContext context, CancellationToken ct) =>
         {
             var (row, state) = await store.Current(id, ct);

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using Sprawl.Contracts;
@@ -241,5 +242,46 @@ public sealed class ShareTests : IDisposable
         for (var i = 0; i < 45; i++) statuses.Add((await reader.GetAsync($"/api/v1/shared/{Token(share)}")).StatusCode);
         Assert.Equal(40, statuses.Count(s => s == HttpStatusCode.OK));
         Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+    }
+
+    [Fact]
+    public async Task A_link_unfurls_as_itself_with_a_preview_image_and_oembed_until_it_is_revoked()
+    {
+        var (owner, canvasId, refs) = await Seed();
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var token = Token(share);
+        var reader = Public();
+
+        var image = await reader.GetAsync($"/api/v1/shared/{token}/preview.png");
+        Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+        Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
+        var png = await image.Content.ReadAsByteArrayAsync();
+        Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], png[..4]);
+        Assert.Equal(1200, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
+        Assert.Equal(630, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+
+        // Embedding is off by default: oEmbed offers a link card, and the share page refuses to be framed.
+        var oembed = await reader.GetFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>($"/api/v1/shared/oembed?url={Uri.EscapeDataString(share.Url)}");
+        Assert.Equal("link", oembed!["type"].GetString());
+        Assert.Equal("Public part · Shared map", oembed["title"].GetString());
+        Assert.EndsWith($"/api/v1/shared/{token}/preview.png", oembed["thumbnail_url"].GetString());
+
+        var shell = "<html><head><title>Sprawl</title></head><body></body></html>";
+        using (var scope = factory.Services.CreateScope())
+        {
+            var shares = scope.ServiceProvider.GetRequiredService<Sprawl.Api.Data.ShareStore>();
+            var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Sprawl.Api.Configuration.ApiOptions>>().Value;
+            var page = await Sprawl.Api.Endpoints.Shares.SharePage(shell, token, shares, options, default);
+            Assert.Contains("<title>Public part · Shared map · Sprawl</title>", page);
+            Assert.Contains($"<meta property=\"og:image\" content=\"https://share.example.test/api/v1/shared/{token}/preview.png\" />", page);
+            Assert.Contains("application/json+oembed", page);
+            Assert.DoesNotContain("Private part", page);
+            Assert.Equal(shell, await Sprawl.Api.Endpoints.Shares.SharePage(shell, new string('x', 43), shares, options, default));
+
+            await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/shares/{share.Share.Id}");
+            Assert.Equal(shell, await Sprawl.Api.Endpoints.Shares.SharePage(shell, token, shares, options, default));
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{token}/preview.png")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/oembed?url={Uri.EscapeDataString(share.Url)}")).StatusCode);
     }
 }
