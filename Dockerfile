@@ -26,8 +26,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0.14-noble@sha256:de0ee358cdd672f7017a00
 WORKDIR /app
 # Root-owned and read-only to the app user; state lives only on the /data volume.
 COPY --from=api --chown=root:root /publish/ ./
-ENV ASPNETCORE_HTTP_PORTS= ASPNETCORE_URLS="http://+:8080;http://+:8081" DOTNET_EnableDiagnostics=0 HOME=/tmp
+# :8082 is always the share port (read-only share links, no sign-in), gated in Program.cs, so it can never act as a second UI port.
+ENV ASPNETCORE_HTTP_PORTS= ASPNETCORE_URLS="http://+:8080;http://+:8081;http://+:8082" Api__SharePort=8082 DOTNET_EnableDiagnostics=0 HOME=/tmp
 # Numeric, so kubelet can verify runAsNonRoot without a runAsUser (Orbit catalog renders none).
 USER $APP_UID
-EXPOSE 8080 8081
+EXPOSE 8080 8081 8082
 ENTRYPOINT ["dotnet", "Sprawl.Api.dll"]

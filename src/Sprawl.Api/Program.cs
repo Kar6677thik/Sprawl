@@ -30,6 +30,7 @@ builder.Services.AddSingleton<IIdGenerator>(RandomIdGenerator.Instance);
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<CanvasStore>();
 builder.Services.AddSingleton<ReviewStore>();
+builder.Services.AddSingleton<ShareStore>();
 builder.Services.AddSingleton<CrossLinks>();
 builder.Services.AddSingleton<CanvasWriter>();
 builder.Services.AddSingleton<CanvasEventHub>();
@@ -51,7 +52,9 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection.KeyManagement.Xml
 builder.Services.AddAuthentication(SprawlSchemes.Selector)
     .AddPolicyScheme(SprawlSchemes.Selector, null, options =>
         // The listening port decides the scheme: cookies are ignored on the device port, bearer tokens everywhere else.
-        options.ForwardDefaultSelector = context => context.RequestServices.GetRequiredService<Listeners>().IsDevice(context) ? SprawlSchemes.Device : SprawlSchemes.Cookie)
+        // The share port takes no sign-in at all: its scheme authenticates no one, so cookies and tokens there count for nothing.
+        options.ForwardDefaultSelector = context => context.RequestServices.GetRequiredService<Listeners>() is var listeners
+            && listeners.IsShare(context) ? SprawlSchemes.Anonymous : listeners.IsDevice(context) ? SprawlSchemes.Device : SprawlSchemes.Cookie)
     .AddCookie(SprawlSchemes.Cookie, options =>
     {
         options.Cookie.Name = "__Host-sprawl";
@@ -77,7 +80,8 @@ builder.Services.AddAuthentication(SprawlSchemes.Selector)
             }
         };
     })
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DeviceTokenHandler>(SprawlSchemes.Device, _ => { });
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DeviceTokenHandler>(SprawlSchemes.Device, _ => { })
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AnonymousHandler>(SprawlSchemes.Anonymous, _ => { });
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(SprawlClaims.ApiPolicy, policy => policy.RequireAuthenticatedUser().RequireClaim(SprawlClaims.Actor, ActorKinds.Owner, ActorKinds.Mcp))
@@ -94,6 +98,14 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     foreach (var proxy in apiSettings.TrustedProxies) options.KnownProxies.Add(IPAddress.Parse(proxy));
 });
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1024 * 1024);
+// Share links are public: each client address gets a fixed budget of reads per minute.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(Shares.RateLimit, context => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = apiSettings.ShareRequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 
 var app = builder.Build();
 await app.Services.GetRequiredService<Database>().MigrateAsync();
@@ -116,12 +128,23 @@ app.Use(async (context, next) =>
         await context.Response.WriteAsJsonAsync(new { status = 403, code = ErrorCodes.Forbidden, detail = "HTTPS is required." });
         return;
     }
+    var path = context.Request.Path;
+    var shared = path.StartsWithSegments("/s") || path.StartsWithSegments("/api/v1/shared");
+    if (shared || listeners.IsShare(context)) headers["X-Robots-Tag"] = Shares.NoIndex;
+    // The share port is the public one: it answers only reads of the share page, its assets and the shared-canvas API.
+    if (listeners.IsShare(context) && (!(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+        || !(shared || path.StartsWithSegments("/assets"))))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
     await next(context);
 });
 app.UseMiddleware<ProblemMiddleware>();
 app.UseMiddleware<RequestSafetyMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
 app.MapGet("/health/ready", async (Database database, CancellationToken ct) =>
@@ -142,6 +165,7 @@ app.MapGet("/health/ready", async (Database database, CancellationToken ct) =>
 app.MapSessions(app.Environment);
 app.MapCanvases();
 app.MapWidgets();
+app.MapShares();
 app.MapFallback("/api/{**path}", () => Results.Problem(statusCode: 404, detail: "No such API route.",
     extensions: new Dictionary<string, object?> { ["code"] = ErrorCodes.NotFound })).AllowAnonymous();
 
@@ -173,6 +197,11 @@ static void ValidateSecurityConfiguration(ApiOptions api, AuthOptions auth, IHos
     if (string.IsNullOrWhiteSpace(auth.TotpFile)) throw new InvalidOperationException("Auth:TotpFile is required outside Development.");
     if (!Uri.TryCreate(api.PublicOrigin, UriKind.Absolute, out var origin) || origin.Scheme != Uri.UriSchemeHttps || origin.AbsolutePath != "/")
         throw new InvalidOperationException("Api:PublicOrigin must be an https origin outside Development.");
+    if (!string.IsNullOrWhiteSpace(api.ShareOrigin) && (!Uri.TryCreate(api.ShareOrigin, UriKind.Absolute, out var share) || share.Scheme != Uri.UriSchemeHttps
+        || share.AbsolutePath != "/" || share.Query.Length > 0 || share.UserInfo.Length > 0))
+        throw new InvalidOperationException("Api:ShareOrigin must be an https origin outside Development.");
+    if (api.SharePort > 0 && (api.SharePort == api.DevicePort))
+        throw new InvalidOperationException("Api:SharePort must differ from Api:DevicePort.");
     foreach (var proxy in api.TrustedProxies)
         if (!IPAddress.TryParse(proxy, out _)) throw new InvalidOperationException("Api:TrustedProxies must be IP addresses.");
 }

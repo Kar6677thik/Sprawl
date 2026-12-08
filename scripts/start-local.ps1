@@ -1,12 +1,14 @@
 # Starts Sprawl locally with no cluster, in Windows PowerShell 5.1:
 #   API  https://localhost:7543  UI listener (owner cookie only; Development auto sign-in; seeded sample canvas)
 #        http://127.0.0.1:7544   device listener (MCP device token only)
+#        https://localhost:7545  share listener (read-only share links, no sign-in)
 #   MCP  http://localhost:5181/mcp  (Development bearer from .local/mcp-dev.token; no OAuth issuer needed)
 # Creates the device token and the development bearer under .local on first run; neither is printed.
 # Run scripts/build-local.ps1 first. Ctrl+C stops both processes.
 param(
     [int]$Port = 7543,
     [int]$DevicePort = 7544,
+    [int]$SharePort = 7545,
     [int]$McpPort = 5181,
     [string]$VerifierFile,
     [string]$TotpFile,
@@ -35,7 +37,7 @@ $json = '{ "mcpServers": { "sprawl": { "type": "http", "url": "http://localhost:
 [System.IO.File]::WriteAllText($clientConfig, $json, (New-Object System.Text.ASCIIEncoding))
 Remove-Variable bearer, json
 
-$names = @('ASPNETCORE_ENVIRONMENT', 'ASPNETCORE_URLS', 'Api__PublicOrigin', 'Api__DevicePort', 'Api__DatabasePath', 'Api__SeedSample',
+$names = @('ASPNETCORE_ENVIRONMENT', 'ASPNETCORE_URLS', 'Api__PublicOrigin', 'Api__DevicePort', 'Api__SharePort', 'Api__ShareOrigin', 'Api__DatabasePath', 'Api__SeedSample',
     'Auth__DevAutoSignIn', 'Auth__DeviceTokenSha256File', 'Auth__CredentialFile', 'Auth__TotpFile',
     'Mcp__PublicOrigin', 'Mcp__ApiBaseUrl', 'OAuth__Resource', 'OAuth__Audience', 'Development__BearerTokenFile', 'Secrets__ApiDeviceTokenFile')
 $previous = @{}
@@ -46,9 +48,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed.' }
 
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
-    $env:ASPNETCORE_URLS = "https://localhost:$Port;http://127.0.0.1:$DevicePort"
+    $env:ASPNETCORE_URLS = "https://localhost:$Port;http://127.0.0.1:$DevicePort;https://localhost:$SharePort"
     $env:Api__PublicOrigin = "https://localhost:$Port"
     $env:Api__DevicePort = "$DevicePort"
+    $env:Api__SharePort = "$SharePort"
+    $env:Api__ShareOrigin = "https://localhost:$SharePort"
     $env:Api__DatabasePath = (Join-Path $local 'sprawl.db')
     $env:Api__SeedSample = $(if ($NoSeed) { 'false' } else { 'true' })
     $env:Auth__DevAutoSignIn = 'true'
@@ -57,7 +61,7 @@ try {
     if ($TotpFile) { $env:Auth__TotpFile = (Resolve-Path -LiteralPath $TotpFile).Path }
 
     if ($NoMcp) {
-        Write-Host "Sprawl API: https://localhost:$Port (UI) and http://127.0.0.1:$DevicePort (device). Ctrl+C stops it."
+        Write-Host "Sprawl API: https://localhost:$Port (UI), http://127.0.0.1:$DevicePort (device), https://localhost:$SharePort (share links). Ctrl+C stops it."
         dotnet run --project (Join-Path $root 'src/Sprawl.Api') --no-launch-profile --no-build
         return
     }

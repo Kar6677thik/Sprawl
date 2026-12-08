@@ -183,3 +183,13 @@ public sealed record ReviewResult(string CardId, ReviewState Review);
 /// <param name="Url">Where the region opens in the Sprawl web app; set by the MCP server only when it knows the app's address.</param>
 public sealed record RegionView(string CanvasId, string CanvasTitle, long Version, string RegionId, string Title, string? Layout, string Svg, string Mermaid, IReadOnlyList<Walkthrough> Walkthroughs,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
+
+/// <summary>A read-only share link to a canvas, or to one region of it. Its token is never stored or returned again after creation.</summary>
+public sealed record ShareLink(string Id, string CanvasId, string? RegionId, string? RegionTitle, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt);
+
+/// <param name="Region">A region id or title to share only that region (with its groups); omit for the whole canvas.</param>
+/// <param name="ExpiresInDays">1, 7 or 30; omit for a link that works until revoked.</param>
+public sealed record CreateShareRequest(string? Region = null, int? ExpiresInDays = null, string? Label = null);
+
+/// <summary>A new link: <c>Url</c> carries the token and is shown this once.</summary>
+public sealed record CreatedShare(ShareLink Share, string Url);

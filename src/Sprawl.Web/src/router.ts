@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-/** Two routes: "/" (canvas list) and "/c/<id>" (a canvas). The API's SPA fallback serves index.html for both. */
-export type Route = { name: "home" } | { name: "canvas"; id: string };
+/**
+ * Three routes: "/" (canvas list), "/c/<id>" (a canvas) and "/s/<token>" (a read-only share link, opened without signing in).
+ * The API's SPA fallback serves index.html for all of them.
+ */
+export type Route = { name: "home" } | { name: "canvas"; id: string } | { name: "share"; token: string };
 
 export function parseRoute(path: string): Route {
+  const share = /^\/s\/([A-Za-z0-9_-]{43})\/?$/.exec(path);
+  if (share) return { name: "share", token: share[1]! };
   const match = /^\/c\/(cv_[0-9a-z]{8})\/?$/.exec(path);
   return match ? { name: "canvas", id: match[1]! } : { name: "home" };
 }

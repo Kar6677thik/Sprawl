@@ -106,3 +106,24 @@ When Claude has Sprawl and another MCP server (such as a notes app) in one chat,
 
   The form is `{origin}/c/{canvas}` and `?focus={card or region}`. A card's own `url` keeps its old meaning, where a link card points, which is why a card's Sprawl address is `webUrl`. Without the setting, none of these appear.
 - **In the chat view.** The diagram app shows "Open in Sprawl" when the region has a `url`. Clicking a node whose card links somewhere opens that link. Both go through the host's `ui/open-link`, and only for http(s).
+
+## 5. Read-only share links (built)
+
+You can share a canvas, or one region of it, with someone who has no Tailscale access and no password.
+
+- **Making links.** In the canvas, Ctrl+K → "Share read-only link…" opens the Share dialog.
+  - Choose what to share (the whole canvas, or one top-level region with its groups) and when the link stops working (never, 1, 7 or 30 days). You can add a note to yourself.
+  - The link is shown once. Sprawl keeps only the SHA-256 of its token (32 random bytes), so a lost link is revoked and made again, never recovered.
+  - The dialog lists the links that work now, each with Revoke. A canvas has at most 50.
+  - Only the owner makes links: the MCP's device token is refused, so Claude can't make one.
+- **What a viewer gets.** A link opens at `/s/<token>` with no sign-in. It shows the canvas **live**: it checks for changes every minute while the tab is open, and an unchanged canvas costs a 304.
+  - The viewer can pan, zoom, play walkthroughs, present and quiz.
+  - The viewer can't edit, can't open the card editor or command palette, and sees no history and no other canvases.
+  - Tags and the collection are left out. In a region link, connections, walkthroughs and detail links leaving the region are dropped.
+  - Widgets are served at a share-scoped address with the same sandbox.
+- **Where it runs.**
+  - The API serves share links on their own port (8082), which takes no sign-in at all. It answers only GET and HEAD of `/s/*`, `/assets/*` and `/api/v1/shared/*`; everything else is a 404, even with a valid device token.
+  - Every shared response carries `X-Robots-Tag: noindex, nofollow, noarchive`.
+  - Readers are rate-limited per address (`Api:ShareRequestsPerMinute`, default 120).
+  - `Api:ShareOrigin` is the public host links are made with. Without it, links use `PublicOrigin` and open only on the tailnet.
+  - A revoked, expired, malformed or unknown token, or a canvas in the trash, all give the same 404.

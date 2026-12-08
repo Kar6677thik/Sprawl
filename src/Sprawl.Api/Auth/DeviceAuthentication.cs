@@ -23,6 +23,15 @@ public static class SprawlSchemes
     public const string Selector = "Sprawl";
     public const string Cookie = "SprawlCookie";
     public const string Device = "SprawlDevice";
+    /// <summary>The share port's scheme: it never authenticates anyone, whatever the request carries.</summary>
+    public const string Anonymous = "SprawlAnonymous";
+}
+
+/// <summary>Authentication for the public share port: there is none. Cookies and bearer tokens are ignored, not checked.</summary>
+public sealed class AnonymousHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
 }
 
 /// <summary>
@@ -32,6 +41,7 @@ public static class SprawlSchemes
 public sealed class Listeners(IOptions<ApiOptions> options)
 {
     public bool IsDevice(HttpContext context) => options.Value.DevicePort > 0 && context.Connection.LocalPort == options.Value.DevicePort;
+    public bool IsShare(HttpContext context) => options.Value.SharePort > 0 && context.Connection.LocalPort == options.Value.SharePort;
 }
 
 /// <summary>SHA-256 hashes of accepted device tokens. Only the hash is ever stored or configured.</summary>
