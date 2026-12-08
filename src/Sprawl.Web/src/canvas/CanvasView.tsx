@@ -317,7 +317,8 @@ function Flow({ canvas, initialFocus }: Props) {
       const regionId = cards.get(id)?.regionId ?? (regions.has(id) ? id : null);
       return regionId ? regions.get(regionId)?.parentId ?? regionId : null;
     };
-    const inside = (id: string, region: string | null) => !!region && (id === region || top(id) === region);
+    // Selecting a card, its own region (a group too) or its top-level region brings the connection back.
+    const inside = (id: string, region: string | null) => !!region && (id === region || cards.get(id)?.regionId === region || top(id) === region);
     return edges.map((edge) => {
       const [a, b] = [top(edge.source), top(edge.target)];
       if (!a || !b || a === b) return edge;

@@ -19,13 +19,16 @@ export interface TidyPlan {
 const CANVAS_ASPECT = 1.6;
 
 /**
- * Top-level regions packed bottom-left in reading order (as they sit now, top to bottom, left to right), within a width a 16:10
+ * Top-level regions packed bottom-left in the order they were made (roughly the canvas's reading order), within a width a 16:10
  * canvas of their total area needs: each region takes the highest free spot, so small regions fill in beside a tall one instead
  * of a tall region setting the height of a whole row. The same skyline packing the server uses for new regions. A layered
  * layout of the region graph instead strings a canvas of big diagrams into one very long row.
  */
-export function packRegions(items: { id: string; width: number; height: number; x: number; y: number }[], gap = REGION_GAP): ElkNode {
-  const ordered = [...items].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+export function packRegions(items: { id: string; width: number; height: number; x: number; y: number; order?: string }[], gap = REGION_GAP): ElkNode {
+  // The order comes from something packing never changes (when each region was made), not from where regions sit now: ordering by
+  // position would re-sort after every Tidy, so a second Tidy of an untouched canvas would shuffle it again. This way Tidy is a
+  // fixed point: running it twice changes nothing.
+  const ordered = [...items].sort((a, b) => (a.order ?? "").localeCompare(b.order ?? "") || a.id.localeCompare(b.id));
   const area = ordered.reduce((sum, r) => sum + (r.width + gap) * (r.height + gap), 0);
   const target = Math.max(Math.max(...ordered.map((r) => r.width)), Math.sqrt(CANVAS_ASPECT * area));
   const placed: { id: string; width: number; height: number; x: number; y: number }[] = [];
@@ -83,7 +86,10 @@ export function planTidy(doc: CanvasDocument, scope: string | null, includeManua
   const origin = scope ? { x: PADDING, y: HEADER } : topLeft(doc, children.map((c) => c.id));
   if (!scope) {
     const regions = new Map(doc.regions.map((r) => [r.id, r]));
-    return { scope, graph, origin, packed: packRegions(children.map((c) => ({ ...c, x: regions.get(c.id)!.x, y: regions.get(c.id)!.y }))) };
+    return { scope, graph, origin, packed: packRegions(children.map((c) => {
+      const region = regions.get(c.id)!;
+      return { ...c, x: region.x, y: region.y, order: region.createdAt };
+    })) };
   }
   return { scope, graph, origin };
 }

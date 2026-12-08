@@ -32,6 +32,23 @@ public sealed class BigCanvasTests
         AssertPacked(canvas);
     }
 
+    [Fact]
+    public void Diagrams_nested_later_in_the_same_batch_keep_their_place_in_the_parent()
+    {
+        // Two diagrams made top-level, then nested into a diagram parent in the same batch: the end-of-batch re-placement is for
+        // top-level diagrams only, so it must not stack both at the parent's first slot.
+        var canvas = new Sandbox();
+        canvas.Run(Mcp,
+            new AddDiagramIntent("A", "flowchart TD\n  a1[One] --> a2[Two]", "a"),
+            new AddDiagramIntent("B", "flowchart TD\n  b1[One] --> b2[Two]", "b"),
+            new AddRegionIntent("Parent", "p", Layout: RegionLayouts.FlowDown),
+            new NestRegionIntent("a", "p"),
+            new NestRegionIntent("b", "p"));
+        var (a, b) = (canvas.Region("A"), canvas.Region("B"));
+        Assert.Equal(canvas.Region("Parent").Id, a.ParentId);
+        Assert.False(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, $"A {a.X},{a.Y} overlaps B {b.X},{b.Y}");
+    }
+
     private static void AssertPacked(Sandbox canvas)
     {
         var top = canvas.State.Regions.Values.Where(r => r.ParentId is null).ToList();
