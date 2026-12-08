@@ -99,10 +99,15 @@ public static class OutlineRenderer
             foreach (var walkthrough in state.Walkthroughs.Values.Where(w => w.RegionId == region.Id).OrderBy(w => w.CreatedAt).ThenBy(w => w.Id, StringComparer.Ordinal))
             {
                 output.Append("~ walkthrough ").Append(walkthrough.Id).Append(' ').Append(walkthrough.Title).Append(" (").Append(walkthrough.Steps.Count)
-                    .Append(walkthrough.Steps.Count == 1 ? " step)" : " steps)").Append('\n');
+                    .Append(walkthrough.Steps.Count == 1 ? " step" : " steps")
+                    .Append(walkthrough.Chapters is { Count: > 0 } chapters ? $", chapters: {string.Join(" | ", chapters.Select(c => $"{c.Step + 1} {c.Title}"))}" : "")
+                    .Append(')').Append(walkthrough.Summary is null ? "" : $": {OneLine(walkthrough.Summary)}").Append('\n');
                 if (depth != OutlineDepths.Full) continue;
                 foreach (var (step, i) in walkthrough.Steps.Select((s, i) => (s, i + 1)))
-                    output.Append("  ").Append(i).Append(". ").Append(OneLine(step.Text))
+                    output.Append("  ").Append(i).Append(". ").Append(step.Kind is null ? "" : $"({step.Kind}) ").Append(OneLine(step.Text))
+                        .Append((step.Reveal ?? []).Count == 0 ? "" : " +reveal[" + string.Join(", ", step.Reveal!) + "]")
+                        .Append(step.Goto is null ? "" : $" goto {step.Goto}")
+                        .Append(step.Camera is null ? "" : $" camera:{step.Camera}")
                         .Append((step.Highlight ?? []).Count == 0 ? "" : " [" + string.Join(", ", step.Highlight!) + "]")
                         .Append((step.Marks ?? []).Count == 0 ? "" : " {" + string.Join(", ", step.Marks!.Select(m => $"{m.Target} {m.State}" + (m.Note is null ? "" : $" \"{m.Note}\""))) + "}").Append('\n');
             }

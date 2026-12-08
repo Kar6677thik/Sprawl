@@ -63,6 +63,12 @@ public sealed class SprawlApiClient(HttpClient http, IOptions<SprawlMcpOptions> 
         return await Read(response, ct);
     }
 
+    public async Task<string> Sequence(string canvasId, string walkthroughId, CancellationToken ct)
+    {
+        using var response = await Send(HttpMethod.Get, $"api/v1/canvases/{Id(canvasId)}/walkthroughs/{Id(walkthroughId)}/sequence", null, null, ct);
+        return await Read(response, ct);
+    }
+
     public Task<ReviewQueue> Reviews(string? canvasId, int limit, CancellationToken ct) =>
         Get<ReviewQueue>($"api/v1/reviews?{Query(("canvas", canvasId), ("limit", Num(limit)))}", ct);
 

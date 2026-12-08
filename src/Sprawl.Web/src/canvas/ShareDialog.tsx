@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { CanvasDocument, ShareLink } from "../api/types";
+import type { CanvasDocument, ShareLink, WalkthroughReach } from "../api/types";
 
 const EXPIRY = [
   { label: "Never (until revoked)", days: 0 },
@@ -99,12 +99,32 @@ export function ShareDialog({ doc, regionId, onClose }: { doc: CanvasDocument; r
                   <span className="share-what">{link.regionTitle ? `Only: ${link.regionTitle}` : "Whole canvas"}{link.label ? ` · ${link.label}` : ""}</span>
                   <span className="share-when">made {when(link.createdAt)} · {link.expiresAt ? `until ${when(link.expiresAt)}` : "no expiry"}</span>
                   <button type="button" className="quiet small" onClick={() => void revoke(link)}>Revoke</button>
+                  {(link.reach ?? []).filter((r) => r.steps.some((n) => n > 0)).map((r) => <Funnel key={r.walkthroughId} reach={r} title={doc.walkthroughs?.find((w) => w.id === r.walkthroughId)?.title ?? "A walkthrough"} />)}
                 </li>
               ))}
             </ul>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * How far this link's viewers got through one walkthrough: a bar per written step, from how many started to how many reached
+ * the end. Counts only: viewers are never identified, autoplay is not counted, and Do Not Track is respected.
+ */
+function Funnel({ reach, title }: { reach: WalkthroughReach; title: string }) {
+  const max = Math.max(1, ...reach.steps);
+  const started = reach.steps[0] ?? 0, finished = reach.steps[reach.steps.length - 1] ?? 0;
+  const summary = `${title}: ${started} started, ${finished} reached the last step`;
+  return (
+    <div className="funnel" aria-label={summary}>
+      <span className="funnel-title">{title}</span>
+      <span className="funnel-bars" aria-hidden="true">
+        {reach.steps.map((n, i) => <span key={i} className="funnel-bar" style={{ height: `${Math.max(2, (n / max) * 100)}%` }} title={`Step ${i + 1}: ${n}`} />)}
+      </span>
+      <span className="funnel-meta">{started} started · {finished} finished</span>
     </div>
   );
 }

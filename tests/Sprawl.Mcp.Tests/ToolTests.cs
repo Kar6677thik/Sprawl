@@ -337,6 +337,13 @@ public sealed class ToolTests(McpHost host) : IClassFixture<McpHost>
         Assert.StartsWith("<svg", view.GetProperty("svg").GetString());
         Assert.StartsWith("flowchart LR", view.GetProperty("mermaid").GetString());
         Assert.Equal(2, view.GetProperty("walkthroughs")[0].GetProperty("steps").GetArrayLength());
+
+        // A walkthrough reads back as a sequence diagram.
+        var walkthroughId = view.GetProperty("walkthroughs")[0].GetProperty("id").GetString();
+        var story = Rpc.Text(await Rpc.Call(client, Everyday, "get_diagram", new { canvasId, walkthrough = walkthroughId }));
+        Assert.StartsWith("sequenceDiagram", story);
+        Assert.Contains("P1->>P2: ", story);
+        Assert.Contains("Note over P1,P2: It answers.", story);
     }
 
     [Fact]

@@ -88,6 +88,19 @@ export function InsightsPanel({ canvasId, version, write, onFocus, onTag, say, o
               </li>
             ))}
           </Group>
+          <Group title="Arrows that say nothing" hint="Every arrow should say what it carries: a request, an event or data. Vague labels such as 'uses' count too." count={insights.diagramIssues?.length ?? 0}>
+            {(insights.diagramIssues ?? []).map((issue) => (
+              <li key={issue.connection.connectionId} className="gap">
+                <span className="gap-pair">
+                  <button type="button" className="link-button" onClick={() => onFocus(issue.connection.fromId)}>{issue.connection.fromTitle}</button>
+                  <span aria-hidden="true">→</span>
+                  <button type="button" className="link-button" onClick={() => onFocus(issue.connection.toId)}>{issue.connection.toTitle}</button>
+                </span>
+                <span className="ref-detail">{issue.code === "vague" ? `"${issue.connection.label}" says little` : "no label"} · {issue.regionTitle}</span>
+                <span />
+              </li>
+            ))}
+          </Group>
           <Group title="Hubs" hint="The most connected cards." count={insights.hubs.length}>
             {insights.hubs.map((h) => <Row key={h.card.id} item={h.card} onFocus={onFocus} detail={`${h.degree} links`} />)}
           </Group>

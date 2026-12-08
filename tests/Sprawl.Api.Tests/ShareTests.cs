@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using Sprawl.Contracts;
@@ -92,6 +93,65 @@ public sealed class ShareTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, widget.StatusCode);
         Assert.Contains("connect-src 'none'", widget.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{Token(share)}/widgets/{refs["sw"]}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Viewers_follow_a_live_presentation_but_a_region_link_learns_nothing_outside_its_region()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var batch = await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+        [
+            new AddWalkthroughIntent("Public part", "Open tour", [new WalkthroughStep("Here.", ["Visible idea"])], Ref: "open"),
+            new AddWalkthroughIntent("Private part", "Secret tour", [new WalkthroughStep("Hidden.", ["Secret idea"])], Ref: "secret"),
+        ]), Api.Json);
+        var refs = (await batch.Read<BatchResult>()).Refs;
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var region = (await (await owner.GetAsync($"/api/v1/canvases/{canvasId}")).Read<CanvasDocument>()).Regions.Single(r => r.Title == "Public part");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var stream = await Public().GetAsync($"/api/v1/shared/{Token(share)}/live", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        Assert.Equal("text/event-stream", stream.Content.Headers.ContentType?.MediaType);
+        using var reader = new StreamReader(await stream.Content.ReadAsStreamAsync(timeout.Token));
+        async Task<LiveState> Next()
+        {
+            for (;;)
+            {
+                var line = await reader.ReadLineAsync(timeout.Token) ?? throw new InvalidOperationException("The stream ended.");
+                if (line.StartsWith("data: ", StringComparison.Ordinal)) return System.Text.Json.JsonSerializer.Deserialize<LiveState>(line[6..], Api.Json)!;
+            }
+        }
+        Assert.False((await Next()).Live); // nobody is presenting yet
+
+        var inside = new LivePoint(region.X + 10, region.Y + 10);
+        var ack = await (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live",
+            new LiveState(refs["secret"], 0, new LiveView(region.X, region.Y, region.W, region.H), new LivePoint(-90000, -90000)), Api.Json)).Read<LiveAck>();
+        Assert.Equal(1, ack.Viewers);
+        var hidden = await Next();
+        Assert.True(hidden.Live);
+        Assert.Null(hidden.Walkthrough); // the private tour is not named
+        Assert.Null(hidden.Pointer);     // nor where the presenter points far outside the region
+        Assert.Equal(new LiveView(0, 0, region.W, region.H), hidden.View); // the view, moved into the link's own frame
+
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: new LivePoint(region.X - 40, region.Y + 10)), Api.Json);
+        Assert.Null((await Next()).Pointer); // just left of the region is still outside it
+
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(refs["open"], 0, null, inside), Api.Json);
+        var shown = await Next();
+        Assert.Equal(refs["open"], shown.Walkthrough);
+        Assert.Equal(0, shown.Step);
+        Assert.Equal(new LivePoint(10, 10), shown.Pointer);
+
+        // The owner drags the region away mid-talk: its old spot is now outside, its new one inside.
+        (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches",
+            new BatchRequest([new SetLayoutIntent([new LayoutItem(region.Id, region.X + 5000, region.Y)])]), Api.Json)).EnsureSuccessStatusCode();
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: inside), Api.Json);
+        Assert.Null((await Next()).Pointer);
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: new LivePoint(region.X + 5010, region.Y + 10)), Api.Json);
+        Assert.Equal(new LivePoint(10, 10), (await Next()).Pointer);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/live")).StatusCode);
+        Assert.False((await Next()).Live);
+        Assert.Equal(HttpStatusCode.Forbidden, (await factory.Device().PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(), Api.Json)).StatusCode);
     }
 
     [Fact]
@@ -193,5 +253,85 @@ public sealed class ShareTests : IDisposable
         for (var i = 0; i < 45; i++) statuses.Add((await reader.GetAsync($"/api/v1/shared/{Token(share)}")).StatusCode);
         Assert.Equal(40, statuses.Count(s => s == HttpStatusCode.OK));
         Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+    }
+
+    [Fact]
+    public async Task Viewers_reaching_steps_add_up_to_a_funnel_for_the_owner_and_nothing_else()
+    {
+        var (owner, canvasId, _) = await Seed();
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+            [new AddWalkthroughIntent("Public part", "Tour", [new WalkthroughStep("One", ["Visible idea"]), new WalkthroughStep("Two"), new WalkthroughStep("Three")])]), Api.Json);
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var reader = Public();
+        var tour = (await (await reader.GetAsync($"/api/v1/shared/{Token(share)}")).Read<CanvasDocument>()).Walkthroughs!.Single();
+
+        async Task<HttpStatusCode> Reach(int step, string? walkthrough = null, string origin = "https://share.example.test")
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/shared/{Token(share)}/reached") { Content = JsonContent.Create(new ReachedRequest(walkthrough ?? tour.Id, step), options: Api.Json) };
+            request.Headers.Add("X-Sprawl-Request", "1");
+            request.Headers.Add("Origin", origin);
+            return (await reader.SendAsync(request)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(0));
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(0));
+        Assert.Equal(HttpStatusCode.NoContent, await Reach(1));
+        Assert.Equal(HttpStatusCode.NotFound, await Reach(3));
+        Assert.Equal(HttpStatusCode.NotFound, await Reach(0, "wt_00000000"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Reach(0, origin: "https://elsewhere.example"));
+
+        var listed = await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>();
+        var reach = Assert.Single(Assert.Single(listed).Reach!);
+        Assert.Equal(tour.Id, reach.WalkthroughId);
+        Assert.Equal([2, 1, 0], reach.Steps);
+
+        // A rewritten tour starts a fresh funnel.
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new BatchRequest(
+            [new AddWalkthroughIntent("Public part", "Tour", [new WalkthroughStep("New one"), new WalkthroughStep("New two")], Replace: true)]), Api.Json);
+        var after = await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>();
+        Assert.Empty(Assert.Single(after).Reach ?? []);
+
+        // Still the only write the share port takes.
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.PostAsync($"/api/v1/shared/{Token(share)}", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_link_unfurls_as_itself_with_a_preview_image_and_oembed_until_it_is_revoked()
+    {
+        var (owner, canvasId, refs) = await Seed();
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var token = Token(share);
+        var reader = Public();
+
+        var image = await reader.GetAsync($"/api/v1/shared/{token}/preview.png");
+        Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+        Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
+        var png = await image.Content.ReadAsByteArrayAsync();
+        Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], png[..4]);
+        Assert.Equal(1200, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
+        Assert.Equal(630, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+
+        // Embedding is off by default: oEmbed offers a link card, and the share page refuses to be framed.
+        var oembed = await reader.GetFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>($"/api/v1/shared/oembed?url={Uri.EscapeDataString(share.Url)}");
+        Assert.Equal("link", oembed!["type"].GetString());
+        Assert.Equal("Public part · Shared map", oembed["title"].GetString());
+        Assert.EndsWith($"/api/v1/shared/{token}/preview.png", oembed["thumbnail_url"].GetString());
+
+        var shell = "<html><head><title>Sprawl</title></head><body></body></html>";
+        using (var scope = factory.Services.CreateScope())
+        {
+            var shares = scope.ServiceProvider.GetRequiredService<Sprawl.Api.Data.ShareStore>();
+            var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Sprawl.Api.Configuration.ApiOptions>>().Value;
+            var page = await Sprawl.Api.Endpoints.Shares.SharePage(shell, token, shares, options, default);
+            Assert.Contains("<title>Public part · Shared map · Sprawl</title>", page);
+            Assert.Contains($"<meta property=\"og:image\" content=\"https://share.example.test/api/v1/shared/{token}/preview.png\" />", page);
+            Assert.Contains("application/json+oembed", page);
+            Assert.DoesNotContain("Private part", page);
+            Assert.Equal(shell, await Sprawl.Api.Endpoints.Shares.SharePage(shell, new string('x', 43), shares, options, default));
+
+            await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/shares/{share.Share.Id}");
+            Assert.Equal(shell, await Sprawl.Api.Endpoints.Shares.SharePage(shell, token, shares, options, default));
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{token}/preview.png")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/oembed?url={Uri.EscapeDataString(share.Url)}")).StatusCode);
     }
 }

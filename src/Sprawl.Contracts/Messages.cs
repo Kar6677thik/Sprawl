@@ -153,7 +153,14 @@ public sealed record CanvasInsights(
     IReadOnlyList<CardRef> OpenQuestions,
     IReadOnlyList<EdgeRef> Contradictions,
     IReadOnlyList<Hub> Hubs,
-    IReadOnlyList<TagCount> Tags);
+    IReadOnlyList<TagCount> Tags,
+    IReadOnlyList<DiagramIssue> DiagramIssues);
+
+/// <summary>
+/// A diagram arrow a reader cannot follow: <c>unlabelled</c> (no label says what flows) or <c>vague</c> (a label such as
+/// "uses" or "calls" that names no request, event or data). Every arrow on an architecture diagram should say what it carries.
+/// </summary>
+public sealed record DiagramIssue(string Code, string RegionId, string RegionTitle, EdgeRef Connection);
 
 public static class ReviewGrades
 {
@@ -185,7 +192,15 @@ public sealed record RegionView(string CanvasId, string CanvasTitle, long Versio
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
 
 /// <summary>A read-only share link to a canvas, or to one region of it. Its token is never stored or returned again after creation.</summary>
-public sealed record ShareLink(string Id, string CanvasId, string? RegionId, string? RegionTitle, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt);
+/// <param name="Reach">How far this link's viewers got through each walkthrough it shows (counts only); empty until someone plays one.</param>
+public sealed record ShareLink(string Id, string CanvasId, string? RegionId, string? RegionTitle, string? Label, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt,
+    IReadOnlyList<WalkthroughReach>? Reach = null);
+
+/// <summary>How many of a link's viewers reached each written step of one walkthrough (index = step).</summary>
+public sealed record WalkthroughReach(string WalkthroughId, IReadOnlyList<int> Steps);
+
+/// <summary>A share viewer reached this written step (0-based) of a walkthrough the link shows.</summary>
+public sealed record ReachedRequest(string WalkthroughId, int Step);
 
 /// <param name="Region">A region id or title to share only that region (with its groups); omit for the whole canvas.</param>
 /// <param name="ExpiresInDays">1, 7 or 30; omit for a link that works until revoked.</param>
@@ -193,3 +208,16 @@ public sealed record CreateShareRequest(string? Region = null, int? ExpiresInDay
 
 /// <summary>A new link: <c>Url</c> carries the token and is shown this once.</summary>
 public sealed record CreatedShare(ShareLink Share, string Url);
+
+/// <summary>
+/// A live presentation's moment, broadcast by the owner to everyone holding a share link: which walkthrough step is showing,
+/// the part of the canvas in view and the laser pointer (canvas coordinates). <paramref name="Live"/> false ends it.
+/// </summary>
+public sealed record LiveState(string? Walkthrough = null, int? Step = null, LiveView? View = null, LivePoint? Pointer = null, bool Live = true, string? Presenter = null);
+
+public sealed record LiveView(double X, double Y, double W, double H);
+
+public sealed record LivePoint(double X, double Y);
+
+/// <summary>How many share-link viewers are following.</summary>
+public sealed record LiveAck(int Viewers);

@@ -17,6 +17,11 @@ public sealed class ApiOptions
     [Range(0, 65535)] public int SharePort { get; set; }
     /// <summary>The public origin share links are made with, e.g. https://share.example.net. Empty: links use PublicOrigin.</summary>
     public string ShareOrigin { get; set; } = "";
+    /// <summary>
+    /// Https origins allowed to embed share pages in an iframe (e.g. a docs site). Empty, the default: share pages cannot be
+    /// framed anywhere, and oEmbed offers a link card instead of an embed.
+    /// </summary>
+    public string[] ShareEmbedOrigins { get; set; } = [];
     /// <summary>Requests per minute one client address may make to shared canvases.</summary>
     [Range(10, 10_000)] public int ShareRequestsPerMinute { get; set; } = 120;
     [Required] public string DatabasePath { get; set; } = "";

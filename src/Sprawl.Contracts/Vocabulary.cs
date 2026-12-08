@@ -90,6 +90,29 @@ public static class MarkStates
     public static readonly string[] All = [Down, Slow, Hot, Added, Removed, Changed];
 }
 
+/// <summary>What a walkthrough step is, after IcePanel's flow steps. Each changes how the step plays, not what it says.</summary>
+public static class StepKinds
+{
+    public const string Intro = "intro";            // sets the scene: names the parts before the story
+    public const string Message = "message";        // a request or event travels along the lit connections
+    public const string Process = "process";        // something happens inside one component
+    public const string Alternate = "alternate";    // one of several paths (OR)
+    public const string Parallel = "parallel";      // several things at once (AND): their connections light together
+    public const string Goto = "goto";              // plays another walkthrough, then returns
+    public const string Note = "note";              // an aside: the view holds still
+    public const string Conclusion = "conclusion";  // wraps up: the whole path, numbered
+    public static readonly string[] All = [Intro, Message, Process, Alternate, Parallel, Goto, Note, Conclusion];
+}
+
+/// <summary>How the view moves for a walkthrough step.</summary>
+public static class StepCameras
+{
+    public const string Fit = "fit";            // frame what the step lights (the default)
+    public const string Hold = "hold";          // keep the view where it is
+    public const string Overview = "overview";  // show everything the walkthrough touches
+    public static readonly string[] All = [Fit, Hold, Overview];
+}
+
 public static class LineStyles
 {
     public const string Solid = "solid";
@@ -203,4 +226,7 @@ public static class Limits
     public const int StepHighlight = 40;
     public const int MarkNote = 80;
     public const int WalkthroughsPerCanvas = 200;
+    public const int StepNotes = 2000;
+    public const int WalkthroughSummary = 300;
+    public const int Chapters = 12;
 }

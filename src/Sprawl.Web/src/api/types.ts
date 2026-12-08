@@ -106,10 +106,27 @@ export interface StepMark {
   note?: string | null;
 }
 
+/** What a step is (after IcePanel's flow steps): it changes how the step plays, not what it says. */
+export type StepKind = "intro" | "message" | "process" | "alternate" | "parallel" | "goto" | "note" | "conclusion";
+
 export interface WalkthroughStep {
   text: string;
   highlight?: string[] | null;
   marks?: StepMark[] | null;
+  kind?: StepKind | null;
+  /** Items that appear at this step (hidden before it). */
+  reveal?: string[] | null;
+  /** Presenter-only; never present in a share link. */
+  notes?: string | null;
+  camera?: "fit" | "hold" | "overview" | null;
+  /** For a goto step: the walkthrough it plays before returning. */
+  goto?: string | null;
+}
+
+/** A named part of a long walkthrough, starting at a step (0-based). */
+export interface WalkthroughChapter {
+  title: string;
+  step: number;
 }
 
 /** A guided tour of a region: steps of explanation, each lighting up what it talks about. */
@@ -121,6 +138,9 @@ export interface Walkthrough {
   createdBy: Author;
   createdAt: string;
   updatedAt: string;
+  /** One sentence on what the viewer will see. */
+  summary?: string | null;
+  chapters?: WalkthroughChapter[] | null;
 }
 
 /** A freehand stroke drawn by the owner; the path is relative to its box, the box to its region. */
@@ -364,6 +384,15 @@ export interface CanvasInsights {
   contradictions: { connectionId: string; fromId: string; fromTitle: string; toId: string; toTitle: string; label: string | null }[];
   hubs: { card: CardRef; degree: number }[];
   tags: { tag: string; count: number }[];
+  /** Diagram arrows that do not say what they carry: no label, or a vague one ("uses", "calls"). Older servers omit it. */
+  diagramIssues?: DiagramIssue[];
+}
+
+export interface DiagramIssue {
+  code: "unlabelled" | "vague";
+  regionId: string;
+  regionTitle: string;
+  connection: { connectionId: string; fromId: string; fromTitle: string; toId: string; toTitle: string; label: string | null };
 }
 
 /** A read-only share link to a canvas or one region. Its token is shown once, in `CreatedShare.url`. */
@@ -375,9 +404,27 @@ export interface ShareLink {
   label: string | null;
   createdAt: string;
   expiresAt: string | null;
+  /** How far viewers of this link got through each walkthrough: how many reached each written step. Counts only. */
+  reach?: WalkthroughReach[];
+}
+
+export interface WalkthroughReach {
+  walkthroughId: string;
+  /** Viewers who reached step i (written steps, in order). */
+  steps: number[];
 }
 
 export interface CreatedShare {
   share: ShareLink;
   url: string;
+}
+
+/** A live presentation's moment: the step showing, the part of the canvas in view, the laser (canvas coordinates). */
+export interface LiveState {
+  walkthrough?: string | null;
+  step?: number | null;
+  view?: { x: number; y: number; w: number; h: number } | null;
+  pointer?: { x: number; y: number } | null;
+  live: boolean;
+  presenter?: string | null;
 }

@@ -639,20 +639,67 @@ public sealed partial class BatchEngine
                 if (marks.Any(m => m.Target == target)) throw SprawlException.Invalid($"Step {number}: '{mark.Target}' is marked twice.");
                 marks.Add(new StepMark(target, markState, note));
             }
-            steps.Add(new WalkthroughStep(text, ids, marks.Count == 0 ? null : marks));
+            var kind = string.IsNullOrWhiteSpace(step.Kind) ? null : Text.OneOf(step.Kind.Trim().ToLowerInvariant(), StepKinds.All, "step kind");
+            var camera = string.IsNullOrWhiteSpace(step.Camera) ? null : Text.OneOf(step.Camera.Trim().ToLowerInvariant(), StepCameras.All, "step camera");
+            var reveal = new List<string>();
+            if ((step.Reveal ?? []).Count > Limits.StepHighlight) throw SprawlException.Limit($"Step {number}: reveal at most {Limits.StepHighlight} items.");
+            foreach (var name in step.Reveal ?? [])
+            {
+                var id = ResolveHighlight(name.Trim(), scope)
+                    ?? throw SprawlException.NotFound($"Step {number}: nothing in '{region.Title}' is called '{name}' to reveal.");
+                if (!reveal.Contains(id)) reveal.Add(id);
+            }
+            var notes = string.IsNullOrWhiteSpace(step.Notes) ? null : step.Notes.Trim();
+            if (notes is { Length: > Limits.StepNotes }) throw SprawlException.Invalid($"Step {number}: notes are at most {Limits.StepNotes} characters.");
+            string? gotoId = null;
+            if (!string.IsNullOrWhiteSpace(step.Goto))
+            {
+                if (kind is null) kind = StepKinds.Goto;
+                gotoId = ResolveWalkthrough(step.Goto.Trim())
+                    ?? throw SprawlException.NotFound($"Step {number}: no walkthrough on this canvas is called '{step.Goto}' (create it first, or use its id).");
+            }
+            else if (kind == StepKinds.Goto) throw SprawlException.Invalid($"Step {number}: a goto step names the walkthrough it plays (goto).");
+            steps.Add(new WalkthroughStep(text, ids, marks.Count == 0 ? null : marks, kind, reveal.Count == 0 ? null : reveal, notes, camera, gotoId));
+        }
+        var summary = string.IsNullOrWhiteSpace(add.Summary) ? null : add.Summary.Trim();
+        if (summary is { Length: > Limits.WalkthroughSummary }) throw SprawlException.Invalid($"The summary is at most {Limits.WalkthroughSummary} characters.");
+        List<WalkthroughChapter>? chapters = null;
+        if (add.Chapters is { Count: > 0 })
+        {
+            if (add.Chapters.Count > Limits.Chapters) throw SprawlException.Limit($"A walkthrough has at most {Limits.Chapters} chapters.");
+            chapters = [];
+            foreach (var chapter in add.Chapters.OrderBy(c => c.Step))
+            {
+                if (chapter.Step < 0 || chapter.Step >= steps.Count) throw SprawlException.Invalid($"Chapter '{chapter.Title}' starts at step {chapter.Step + 1}, but there are {steps.Count} steps.");
+                if (chapters.Any(c => c.Step == chapter.Step)) throw SprawlException.Invalid($"Two chapters start at step {chapter.Step + 1}.");
+                chapters.Add(new WalkthroughChapter(Text.Title(chapter.Title, Limits.RegionTitle, "chapter title"), chapter.Step));
+            }
+            // Steps before the first named chapter still belong somewhere: they open the tour.
+            if (chapters[0].Step != 0) chapters.Insert(0, new WalkthroughChapter("Introduction", 0));
+            if (chapters.Count > Limits.Chapters) throw SprawlException.Limit($"A walkthrough has at most {Limits.Chapters} chapters, counting the introduction added before the first one.");
         }
         var existing = state.Walkthroughs.Values.FirstOrDefault(w => w.RegionId == region.Id && Text.SameTitle(w.Title, title));
         if (existing is not null)
         {
             if (!add.Replace) throw new SprawlException(ErrorCodes.Duplicate, $"'{region.Title}' already has a walkthrough called '{existing.Title}' ({existing.Id}); pass replace to rewrite it.", 409) { Entities = [existing.Id] };
-            state.Walkthroughs[existing.Id] = existing with { Title = title, Steps = steps, UpdatedAt = now };
+            state.Walkthroughs[existing.Id] = existing with { Title = title, Steps = steps, UpdatedAt = now, Summary = summary, Chapters = chapters };
             if (add.Ref is not null) { ValidateRef(add.Ref); MapRef(add.Ref, existing.Id); }
             return;
         }
         if (add.Ref is not null) ValidateRef(add.Ref);
         var newId = NewId(EntityKind.Walkthrough);
-        state.Walkthroughs[newId] = new Walkthrough(newId, region.Id, title, steps, actor.Author, now, now);
+        state.Walkthroughs[newId] = new Walkthrough(newId, region.Id, title, steps, actor.Author, now, now, summary, chapters);
         MapRef(add.Ref, newId);
+    }
+
+    /// <summary>A walkthrough named by ref from this batch, id, or title (anywhere on the canvas; a title must be unambiguous).</summary>
+    private string? ResolveWalkthrough(string name)
+    {
+        if (refs.TryGetValue(name, out var mapped) && state.Walkthroughs.ContainsKey(mapped)) return mapped;
+        if (state.Walkthroughs.ContainsKey(name)) return name;
+        var titled = state.Walkthroughs.Values.Where(w => Text.SameTitle(w.Title, name)).ToList();
+        if (titled.Count > 1) throw SprawlException.Invalid($"More than one walkthrough is called '{name}'; use its id ({string.Join(", ", titled.Select(w => w.Id))}).");
+        return titled.FirstOrDefault()?.Id;
     }
 
     private string? ResolveHighlight(string name, HashSet<string> scope)

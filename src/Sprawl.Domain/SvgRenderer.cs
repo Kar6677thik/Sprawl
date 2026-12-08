@@ -49,11 +49,16 @@ public static class SvgRenderer
 
         // Connections under the shapes, as in the app. A causal-loop diagram curves them, bowing out of the circle.
         var loops = region.Layout == RegionLayouts.Loops;
-        foreach (var c in state.Connections.Values.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id, StringComparer.Ordinal))
+        var connections = state.Connections.Values.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        // Only flow diagrams route around shapes, as in the browser; card regions keep their plain connectors.
+        var routed = region.Layout is RegionLayouts.FlowDown or RegionLayouts.FlowRight ? RouteAround(state, region, boxes, connections) : new Dictionary<string, OrthogonalRouter.Route>();
+        foreach (var c in connections)
         {
             if (!boxes.TryGetValue(c.SourceId, out var from) || !boxes.TryGetValue(c.TargetId, out var to)) continue;
             var ends = c.Ends ?? (ConnectionStyle.Directional(c.Kind) ? EndStyles.End : EndStyles.None);
-            var (path, labelX, labelY) = loops ? Curve(from, to) : Route(from, to);
+            var (path, labelX, labelY) = loops ? Curve(from, to)
+                : routed.TryGetValue(c.Id, out var r) ? (OrthogonalRouter.RoundedPath(r.Points, format: N), r.Label.X, r.Label.Y)
+                : Route(from, to);
             var markers = (ends is EndStyles.End or EndStyles.Both ? " marker-end=\"url(#arrow)\"" : "") + (ends is EndStyles.Start or EndStyles.Both ? " marker-start=\"url(#arrow)\"" : "");
             svg.Append($"<g class=\"item edge line-{c.Line ?? LineStyles.Solid} kind-{c.Kind}\" data-id=\"{c.Id}\" data-from=\"{c.SourceId}\" data-to=\"{c.TargetId}\"><path d=\"{path}\"{markers}/>");
             if (c.Label is { } label)
@@ -76,6 +81,31 @@ public static class SvgRenderer
 
         svg.Append("</g></svg>");
         return svg.ToString();
+    }
+
+    /// <summary>Shapes with a point or a curve where a side's middle is: their ports stay there (as in the app's canvas/routing.ts).</summary>
+    private static readonly HashSet<string> Pointy = new(StringComparer.Ordinal)
+        { Shapes.Diamond, Shapes.Hexagon, Shapes.Circle, Shapes.Person, Shapes.Cloud, Shapes.Parallelogram, "trapezoid", "triangle" };
+
+    /// <summary>
+    /// Routes the connections between the region's cards (its groups' included) around every card, as the app does, so the
+    /// drawing bends where the canvas does. Anything left out (too many shapes, no way through) keeps the simple route.
+    /// </summary>
+    private static IReadOnlyDictionary<string, OrthogonalRouter.Route> RouteAround(CanvasState state, Region region, Dictionary<string, Box> boxes, List<Connection> connections)
+    {
+        var shapes = new Dictionary<string, OrthogonalRouter.Rect>(StringComparer.Ordinal);
+        var pointy = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (id, b) in boxes)
+        {
+            if (!state.Cards.TryGetValue(id, out var card)) continue;
+            shapes[id] = new(b.X, b.Y, b.W, b.H);
+            if (card.Shape is { } shape && Pointy.Contains(shape)) pointy.Add(id);
+        }
+        if (shapes.Count < 2 || shapes.Count > OrthogonalRouter.MaxRoutedShapes) return new Dictionary<string, OrthogonalRouter.Route>();
+        var requests = connections.Where(c => shapes.ContainsKey(c.SourceId) && shapes.ContainsKey(c.TargetId) && c.SourceId != c.TargetId)
+            .Select(c => new OrthogonalRouter.Request(c.Id, c.SourceId, c.TargetId)).ToList();
+        var flow = region.Layout == RegionLayouts.FlowDown ? OrthogonalRouter.Flow.Down : OrthogonalRouter.Flow.Right;
+        return OrthogonalRouter.RouteAll(shapes, requests, new(Flow: flow, Pointy: pointy));
     }
 
     private static string CardSvg(Card card, Box b, string? group)

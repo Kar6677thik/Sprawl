@@ -287,13 +287,43 @@ input::placeholder { color: var(--text-faint); }
 .flow .resize-line { border-color: var(--accent) !important; }
 .flow .resize-handle { width: 8px !important; height: 8px !important; border-radius: 2px; background: var(--surface) !important; border: 1.5px solid var(--accent) !important; }
 
-/* A playing walkthrough: what the step is about stays, the rest steps back. */
-.flow.is-walking .react-flow__node.is-dim { opacity: 0.16; transition: opacity 300ms ease; }
-.flow.is-walking .react-flow__node.is-lit { opacity: 1; transition: opacity 300ms ease; }
+/* A playing walkthrough: what the step is about stays; what the tour touches stays half-present; the rest recedes. */
+.flow.is-walking .react-flow__node { transition: opacity 320ms ease; }
+.flow.is-walking .react-flow__node.is-dim { opacity: 0.12; }
+.flow.is-walking .react-flow__node.is-near { opacity: 0.45; }
+.flow.is-walking .react-flow__node.is-lit { opacity: 1; }
 .flow.is-walking .react-flow__node.is-lit .card, .flow.is-walking .react-flow__node.is-lit .shape-node { --shape-stroke: var(--accent); }
 .flow.is-walking .react-flow__node.is-lit .card { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.flow.is-walking .react-flow__edge.is-dim { opacity: 0.1; }
-.flow.is-walking .react-flow__edge.is-lit .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.25; }
+.flow.is-walking .react-flow__edge.is-dim { opacity: 0.08; }
+.flow.is-walking .react-flow__edge.is-near { opacity: 0.32; }
+/* A lit edge's line is its cue (track plus travelling colour, drawn under the label); its own path only carries the arrowhead. */
+.flow.is-walking .react-flow__edge.is-lit:not(.mark-down):not(.mark-removed) .react-flow__edge-path { stroke: transparent !important; }
+.react-flow__edge .edge-cue-track { fill: none; stroke: var(--edge); stroke-width: 2; pointer-events: none; }
+.react-flow__edge.mark-down .edge-cue-group, .react-flow__edge.mark-removed .edge-cue-group { display: none; }
+/* Revealed later: absent now. Revealed now: arrives with a short fade. */
+.flow.is-walking .react-flow__node.is-unrevealed, .flow.is-walking .react-flow__edge.is-unrevealed { opacity: 0 !important; pointer-events: none; transition: none; }
+.flow.is-walking .react-flow__node.is-arriving { animation: arrive-in 420ms ease-out both; }
+.flow.is-still .react-flow__node.is-arriving { animation: none; }
+@keyframes arrive-in { from { opacity: 0; transform: translateY(6px); } }
+/* The cue: colour drawn once along the connection, source to target, in flow order; then it holds. A packet rides message steps. */
+.react-flow__edge .edge-cue {
+  fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; pointer-events: none;
+  stroke-dasharray: 1; stroke-dashoffset: 0; animation: cue-travel 520ms cubic-bezier(0.4, 0.14, 0.3, 1) both;
+}
+.react-flow__edge .edge-cue.is-still { animation: none; }
+@keyframes cue-travel { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.react-flow__edge .edge-packet { fill: var(--accent); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
+.react-flow__edge.mark-slow .edge-cue { stroke: oklch(0.62 0.13 75); }
+.react-flow__edge.mark-hot .edge-cue { stroke: oklch(0.64 0.18 45); stroke-width: 3.5; }
+.react-flow__edge.mark-added .edge-cue { stroke: oklch(0.56 0.12 150); }
+.react-flow__edge.mark-changed .edge-cue { stroke: oklch(0.55 0.15 295); }
+.react-flow__edge.mark-hot .edge-packet { fill: oklch(0.64 0.18 45); }
+.react-flow__edge.is-numbered .react-flow__edge-text { font-weight: 700; fill: var(--accent); }
+/* Scenario marks morph between steps on the same layout instead of switching. */
+.flow.is-walking .react-flow__node .card, .flow.is-walking .react-flow__node .shape-svg > * {
+  transition: stroke 420ms ease, border-color 420ms ease, background-color 420ms ease, fill 420ms ease, stroke-width 420ms ease;
+}
+.flow.is-walking .react-flow__edge .react-flow__edge-path { transition: stroke 420ms ease, opacity 320ms ease; }
 .flow.is-walking .react-flow__edge.is-lit .react-flow__edge-text { fill: var(--text); font-weight: 600; }
 .region-play { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 2px 8px; font-size: 11.5px; color: var(--accent); border-color: transparent; background: var(--accent-soft); border-radius: 999px; }
 .region-play:hover { border-color: var(--accent-ring); }
@@ -413,7 +443,6 @@ input::placeholder { color: var(--text-faint); }
 .share-what { font-size: 13px; font-weight: 550; }
 .share-when { grid-row: 2; color: var(--text-faint); font-size: 12px; }
 .share-list li button { grid-row: 1 / span 2; grid-column: 2; }
-.share-badge { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 550; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
 .canvas-page.is-shared .bar-title { min-width: 0; }
 
 .canvas-page.is-shared .react-flow__handle.port { display: none; }
@@ -422,3 +451,64 @@ input::placeholder { color: var(--text-faint); }
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) { opacity: 0.14; }
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) .react-flow__edge-text,
 .flow .react-flow__edge.is-cross:not(.is-active):not(.is-lit):not(.selected) .react-flow__edge-textbg { display: none; }
+
+/* A share link's intro: docked to the left edge over the canvas's own map. One action, the chapters as a real list. */
+.intro {
+  position: absolute; top: 0; left: 0; bottom: 0; z-index: 10; width: min(400px, 100%); overflow-y: auto;
+  padding: 28px 24px 20px; background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.intro h2 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 650; }
+.intro-summary { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text); }
+.intro-meta { margin: 0; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.intro-chapters, .intro-others { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--border); }
+.intro-chapters li, .intro-others li { border-bottom: 1px solid var(--border); }
+.intro-chapters button, .intro-others button {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%;
+  padding: 10px 2px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 15px;
+}
+.intro-others button { grid-template-columns: minmax(0, 1fr) auto; font-size: 14px; }
+.intro-chapters button:hover .intro-label, .intro-others button:hover .intro-label { text-decoration: underline; text-underline-offset: 3px; }
+.intro-n { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.intro-count { color: var(--text-faint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.intro-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.intro-actions .primary { padding: 9px 16px; font-size: 15px; }
+.intro-actions kbd { margin-left: 4px; }
+.intro-more { margin: 14px 0 0; font-size: 14px; font-weight: 600; }
+.intro-keys { margin: auto 0 0; padding-top: 12px; font-size: 13px; color: var(--text-muted); }
+@media (max-width: 720px) {
+  .intro { top: auto; width: 100%; max-height: 72%; border-right: 0; border-top: 1px solid var(--border); padding: 18px 16px; }
+  .intro h2 { font-size: 22px; }
+  .intro-keys { display: none; }
+}
+
+/* The zoomed-out map's bundles: connections between regions merged into one weighted line with a count. */
+.flow .edge-bundle .react-flow__edge-path { stroke: var(--text-muted); opacity: 0.55; stroke-linecap: round; }
+.flow .edge-bundle:hover .react-flow__edge-path { opacity: 0.9; }
+.bundle-count {
+  position: absolute; pointer-events: all; cursor: zoom-in;
+  font: 600 calc(12px / max(var(--sprawl-zoom, 1), 0.05)) / 1 var(--font);
+  padding: calc(3px / max(var(--sprawl-zoom, 1), 0.05)) calc(7px / max(var(--sprawl-zoom, 1), 0.05));
+  border-radius: 999px; border: calc(1px / max(var(--sprawl-zoom, 1), 0.05)) solid var(--border);
+  background: var(--surface); color: var(--text); white-space: nowrap; max-width: calc(220px / max(var(--sprawl-zoom, 1), 0.05));
+  overflow: hidden; text-overflow: ellipsis;
+}
+.bundle-count:hover { border-color: var(--accent); color: var(--accent); }
+.bundle-count:focus-visible { outline: calc(2px / max(var(--sprawl-zoom, 1), 0.05)) solid var(--accent); }
+
+/* ?embed=1: a share page framed in someone else's page. */
+.canvas-page.is-embed { height: 100vh; }
+.embed-open {
+  position: absolute; right: 10px; top: 10px; z-index: 7; display: inline-flex; gap: 6px; align-items: center; max-width: 60%;
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
+  font-size: 12px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+.embed-open:hover { border-color: var(--accent); color: var(--accent); }
+.embed-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A link's walkthrough funnel: one bar per written step. */
+.funnel { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 22px; column-gap: 10px; margin-top: 8px; font-size: 12px; }
+.funnel-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.funnel-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.funnel-bars { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+.funnel-bar { flex: 1; min-width: 3px; border-radius: 2px 2px 0 0; background: color-mix(in oklch, var(--accent) 70%, transparent); }

@@ -30,9 +30,17 @@ public static class ShareView
         // A walkthrough comes along only when every item it lights or marks is shared too: a step may name a card in a region
         // outside the share by id, and its id and mark note must not reach an anonymous reader.
         var visible = ids.Concat(view.Connections.Keys).ToHashSet(StringComparer.Ordinal);
-        foreach (var walkthrough in state.Walkthroughs.Values.Where(w => keep.Contains(w.RegionId)))
-            if (walkthrough.Steps.All(step => (step.Highlight ?? []).All(visible.Contains) && (step.Marks ?? []).All(m => visible.Contains(m.Target))))
-                view.Walkthroughs[walkthrough.Id] = walkthrough;
+        var shared = state.Walkthroughs.Values.Where(w => keep.Contains(w.RegionId)
+            && w.Steps.All(step => (step.Highlight ?? []).All(visible.Contains) && (step.Marks ?? []).All(m => visible.Contains(m.Target))
+                && (step.Reveal ?? []).All(visible.Contains))).ToList();
+        var sharedIds = shared.Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var walkthrough in shared)
+            // Presenter notes are the owner's: an audience never sees them. A goto to a walkthrough outside the share keeps its words
+            // but loses its target, whose id must not leave either; the viewer simply has nowhere to jump.
+            view.Walkthroughs[walkthrough.Id] = walkthrough with
+            {
+                Steps = [.. walkthrough.Steps.Select(step => step with { Notes = null, Goto = step.Goto is { } to && sharedIds.Contains(to) ? to : null })],
+            };
         return view;
     }
 }
