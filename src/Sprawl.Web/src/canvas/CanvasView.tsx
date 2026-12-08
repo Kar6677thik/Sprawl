@@ -419,8 +419,10 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
     const pane = document.querySelector<HTMLElement>(".flow .react-flow");
     const W = pane?.clientWidth ?? window.innerWidth, H = pane?.clientHeight ?? window.innerHeight;
     const side = W >= 1000 ? 396 : 0;
-    const availW = W - side, availH = H - (side ? 72 : 250);
-    const zoom = Math.max(0.12, Math.min(1.1, availW / (box.w + 160), availH / (box.h + 120)));
+    // Phones keep room for the swipe deck under the picture and spend less of their narrow width on margins.
+    const phone = W <= 640;
+    const availW = W - side, availH = H - (side ? 72 : phone ? 292 : 250);
+    const zoom = Math.max(0.12, Math.min(1.1, availW / (box.w + (phone ? 40 : 160)), availH / (box.h + (phone ? 60 : 120))));
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
     const target = { zoom, x: availW / 2 - cx * zoom, y: availH / 2 - cy * zoom + (side ? 0 : 8) };
     if (!motion) { await flow.setViewport(target); return; }
@@ -545,7 +547,11 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl, intro = false
   const presenter = useLivePublisher(doc.meta.id);
   const [laser, setLaser] = useState(false);
   // The legend shows itself where people read rather than edit (a walkthrough, present mode, a share link); K opens it anywhere.
-  const [legendOpen, setLegendOpen] = useState(() => localStorage.getItem("sprawl.legend") !== "0");
+  // Open by default where there is room for it; folded on phones, where it would cover the picture.
+  const [legendOpen, setLegendOpen] = useState(() => {
+    const saved = localStorage.getItem("sprawl.legend");
+    return saved !== null ? saved === "1" : !window.matchMedia("(max-width: 640px)").matches;
+  });
   const [legendAsked, setLegendAsked] = useState(false);
   const reading = !!walking || readOnly || presenting !== null;
   // Reading, K folds the legend; editing, K brings it up open or puts it away.

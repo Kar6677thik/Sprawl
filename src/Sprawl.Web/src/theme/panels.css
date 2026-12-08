@@ -306,3 +306,19 @@ button.small { padding: 2px 8px; font-size: 12px; }
 .legend-label { font-weight: 500; }
 .legend-examples { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) { .legend { max-width: 60vw; } .legend:not(.is-open) { opacity: 0.9; } }
+
+/* Phones: the steps are a deck of cards to swipe, docked above the strip. */
+.deck {
+  position: absolute; left: 0; right: 0; bottom: 104px; z-index: 9; margin: 0; padding: 0 9vw 10px; list-style: none;
+  display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.deck::-webkit-scrollbar { display: none; }
+.deck-card {
+  flex: 0 0 82vw; scroll-snap-align: center; max-height: 168px; overflow-y: auto; padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 15px; line-height: 1.45;
+  opacity: 0.55; transition: opacity 200ms;
+}
+.deck-card.is-current { opacity: 1; border-color: color-mix(in oklch, var(--accent) 45%, var(--border)); }
+.deck-card p { margin: 0; }
+.deck-n { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.flow.is-still .deck-card { transition: none; }

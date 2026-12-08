@@ -187,10 +187,12 @@ if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Env
     app.UseDefaultFiles();
     app.UseStaticFiles(spaFiles);
     // A share link's page carries its own title and preview image, for chat apps and social cards that unfurl it.
-    var shell = File.ReadAllText(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html"));
+    // Read per request (it is small): the shell always names the assets that are actually there.
+    var shellPath = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html");
     app.MapGet("/s/{token}", async (string token, ShareStore shares, IOptions<ApiOptions> options, HttpContext context, CancellationToken ct) =>
     {
         context.Response.Headers.CacheControl = "no-cache";
+        var shell = await File.ReadAllTextAsync(shellPath, ct);
         return Results.Content(await Shares.SharePage(shell, token, shares, options.Value, ct), "text/html; charset=utf-8");
     }).AllowAnonymous().RequireRateLimiting(Shares.RateLimit);
     app.MapFallbackToFile("index.html", spaFiles).AllowAnonymous();

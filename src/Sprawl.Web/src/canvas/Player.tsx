@@ -47,6 +47,7 @@ export function Player(props: Props) {
   const { walkthrough, steps, index, box, onStep, onNext, onExit, playing, onPlay, wandered, onResume, gotoTitle, returnTitle, onPresenter, live, onGoLive, motion, onMotion } = props;
   const step = steps[index];
   const [menu, setMenu] = useState(false);
+  const narrow = useNarrow();
   const chapter = chapterAt(walkthrough, steps, index);
   const total = steps.length;
   const last = index === total - 1;
@@ -54,7 +55,9 @@ export function Player(props: Props) {
   const nextLabel = step.kind === "goto" && gotoTitle ? `Open ${gotoTitle}` : last && returnTitle ? `Back to ${returnTitle}` : last ? "Finish" : "Next";
   return (
     <>
-      <Caption key={`${walkthrough.id}:${index}`} step={step} box={box} />
+      {narrow
+        ? <Deck steps={steps} index={index} onStep={onStep} motion={motion} />
+        : <Caption key={`${walkthrough.id}:${index}`} step={step} box={box} />}
       <div className="player" role="region" aria-label={`Walkthrough: ${walkthrough.title}`}>
         <div className="player-where">
           <span className="player-title">{walkthrough.title}</span>
@@ -108,6 +111,73 @@ function Caption({ step, box }: { step: PlayStep; box: Box | null }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** Phone width: the story is a deck of cards to swipe, not a caption over a canvas too small to hold one beside it. */
+function useNarrow(): boolean {
+  const query = "(max-width: 640px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const change = () => setNarrow(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  return narrow;
+}
+
+/**
+ * Every step as a card in a horizontal, snapping row under the canvas (the scrollytelling pattern turned sideways, so the
+ * picture stays in view). A card that settles in view becomes the step; a step chosen elsewhere (Next, a key, a live
+ * presenter) scrolls its card into view.
+ */
+function Deck({ steps, index, onStep, motion }: { steps: PlayStep[]; index: number; onStep: (i: number) => void; motion: boolean }) {
+  const deck = useRef<HTMLOListElement>(null);
+  const steering = useRef<number | null>(null);
+  const current = useRef(index);
+  current.current = index;
+  useEffect(() => {
+    const card = deck.current?.children[index] as HTMLElement | undefined;
+    if (!card || !deck.current) return;
+    const left = card.offsetLeft - (deck.current.clientWidth - card.clientWidth) / 2;
+    if (Math.abs(deck.current.scrollLeft - left) < 4) return;
+    steering.current = index;
+    deck.current.scrollTo({ left, behavior: motion ? "smooth" : "auto" });
+  }, [index, motion]);
+  useEffect(() => {
+    const root = deck.current;
+    if (!root) return;
+    let settle = 0;
+    const onScroll = () => {
+      window.clearTimeout(settle);
+      // Wait for the snap to land, then take whichever card is centred.
+      settle = window.setTimeout(() => {
+        const middle = root.scrollLeft + root.clientWidth / 2;
+        let best = 0, distance = Infinity;
+        Array.from(root.children).forEach((child, i) => {
+          const el = child as HTMLElement;
+          const d = Math.abs(el.offsetLeft + el.clientWidth / 2 - middle);
+          if (d < distance) { distance = d; best = i; }
+        });
+        const steered = steering.current;
+        steering.current = null;
+        if (steered !== null && steered === best) return;
+        if (best !== current.current) onStep(best);
+      }, 120);
+    };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => { root.removeEventListener("scroll", onScroll); window.clearTimeout(settle); };
+  }, [onStep]);
+  return (
+    <ol ref={deck} className="deck" aria-label="Steps">
+      {steps.map((s, i) => (
+        <li key={i} className={`deck-card${i === index ? " is-current" : ""}${s.kind ? ` kind-${s.kind}` : ""}`} aria-current={i === index ? "step" : undefined}>
+          <span className="deck-n">{i + 1} / {steps.length}</span>
+          <Body markdown={s.text} />
+        </li>
+      ))}
+    </ol>
   );
 }
 
