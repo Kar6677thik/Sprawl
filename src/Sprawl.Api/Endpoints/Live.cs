@@ -97,6 +97,7 @@ public static class Live
     {
         var opened = await shares.OpenAt(token, ct) ?? throw SprawlException.NotFound("This link doesn't open anything: it may have been revoked or have expired.");
         var scope = Scope.Of(opened.Document, opened.OriginX, opened.OriginY);
+        var scopeVersion = opened.Document.Version;
         var canvasId = opened.Document.Meta.Id;
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache, no-transform";
@@ -120,6 +121,7 @@ public static class Live
                 var again = await shares.OpenAt(token, ct);
                 if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
                 scope = Scope.Of(again.Value.Document, again.Value.OriginX, again.Value.OriginY);
+                scopeVersion = again.Value.Document.Version;
             }
             if (next is null)
             {
@@ -128,6 +130,19 @@ public static class Live
                 else await context.Response.WriteAsync(": ping\n\n", ct);
                 await context.Response.Body.FlushAsync(ct);
                 continue;
+            }
+            if (next.Live)
+            {
+                // The region may have moved (or the walkthroughs changed) since the scope was taken: never judge a position by a
+                // stale origin. A version read is one small query; reopening happens only when something changed.
+                var version = await shares.VersionOf(canvasId, ct);
+                if (version != scopeVersion)
+                {
+                    var again = version is null ? null : await shares.OpenAt(token, ct);
+                    if (again is null) { await Send(context, new LiveState(Live: false), ct); return; }
+                    scope = Scope.Of(again.Value.Document, again.Value.OriginX, again.Value.OriginY);
+                    scopeVersion = again.Value.Document.Version;
+                }
             }
             lastSent = next.Live ? scope.Filter(next) : new LiveState(Live: false);
             await Send(context, lastSent, ct);

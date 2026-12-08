@@ -93,9 +93,9 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
             : link)];
     }
 
-    /// <summary>A walkthrough's steps as a short fingerprint: counts belong to one telling of the story, not to its id. Gotos are left out: a share drops those outside its scope, and the owner's and the viewer's copies must fingerprint alike.</summary>
+    /// <summary>A walkthrough's steps as a short fingerprint: counts belong to one telling of the story, not to its id. Always taken from the owner's copy: a share's copy may have lost gotos.</summary>
     private static string Revision(Walkthrough walkthrough) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(walkthrough.Steps.Select(s => new { s.Text, s.Highlight, s.Kind }))))).ToLowerInvariant()[..16];
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(walkthrough.Steps.Select(s => new { s.Text, s.Highlight, s.Kind, s.Goto }))))).ToLowerInvariant()[..16];
 
     /// <summary>
     /// Count one viewer reaching a written step of a walkthrough the link shows. Anything else (a closed link, a walkthrough
@@ -103,9 +103,11 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
     /// </summary>
     public async Task Reached(string token, ReachedRequest request, CancellationToken cancellationToken)
     {
-        var (document, shareId) = await Open(token, cancellationToken) ?? throw SprawlException.NotFound("This link doesn't open anything.");
-        var walkthrough = document.Walkthroughs?.FirstOrDefault(w => w.Id == request.WalkthroughId);
-        if (walkthrough is null || request.Step < 0 || request.Step >= walkthrough.Steps.Count) throw SprawlException.NotFound("No such step on this link.");
+        var (state, _, shareId, regionId) = await Load(token, cancellationToken) ?? throw SprawlException.NotFound("This link doesn't open anything.");
+        // Only a walkthrough the link shows may be counted, but its fingerprint is the owner's copy (gotos and all), as List reads it.
+        if (!ShareView.Filter(state, regionId).Walkthroughs.ContainsKey(request.WalkthroughId)
+            || !state.Walkthroughs.TryGetValue(request.WalkthroughId, out var walkthrough)
+            || request.Step < 0 || request.Step >= walkthrough.Steps.Count) throw SprawlException.NotFound("No such step on this link.");
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var command = connection.Command(null,
             "INSERT INTO share_reach (share_id, walkthrough_id, revision, step, viewers) VALUES ($s, $w, $r, $n, 1) " +
@@ -135,6 +137,29 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
     /// </summary>
     public async Task<(CanvasDocument Document, string ShareId, double OriginX, double OriginY)?> OpenAt(string token, CancellationToken cancellationToken)
     {
+        if (await Load(token, cancellationToken) is not { } loaded) return null;
+        var (state, row, shareId, regionId) = loaded;
+        var (x, y) = (0.0, 0.0);
+        if (regionId is not null)
+        {
+            // A group's position is relative to its parent region.
+            var region = state.Regions[regionId];
+            (x, y) = (region.X, region.Y);
+            if (region.ParentId is { } parentId && state.Regions.TryGetValue(parentId, out var parent)) (x, y) = (x + parent.X, y + parent.Y);
+        }
+        return (CanvasStore.ToDocument(ShareView.Filter(state, regionId), row.Version, row.UpdatedAt) with { LayoutWarnings = [] }, shareId, x, y);
+    }
+
+    /// <summary>The canvas's version now, or null when it is gone or in the trash: cheap enough to ask on every live event.</summary>
+    public async Task<long?> VersionOf(string canvasId, CancellationToken cancellationToken)
+    {
+        try { var row = await canvases.Row(canvasId, cancellationToken); return row.DeletedAt is null ? row.Version : null; }
+        catch (SprawlException error) when (error.Status == 404) { return null; }
+    }
+
+    /// <summary>The whole canvas behind a working token (unfiltered: callers must filter before anything leaves).</summary>
+    private async Task<(CanvasState State, CanvasRow Row, string ShareId, string? RegionId)?> Load(string token, CancellationToken cancellationToken)
+    {
         if (token.Length != TokenLength || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
         string shareId, canvasId;
         string? regionId;
@@ -153,15 +178,7 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         try { (row, state) = await canvases.Current(canvasId, cancellationToken); }
         catch (SprawlException error) when (error.Status == 404) { return null; }
         if (regionId is not null && !state.Regions.ContainsKey(regionId)) return null;
-        var (x, y) = (0.0, 0.0);
-        if (regionId is not null)
-        {
-            // A group's position is relative to its parent region.
-            var region = state.Regions[regionId];
-            (x, y) = (region.X, region.Y);
-            if (region.ParentId is { } parentId && state.Regions.TryGetValue(parentId, out var parent)) (x, y) = (x + parent.X, y + parent.Y);
-        }
-        return (CanvasStore.ToDocument(ShareView.Filter(state, regionId), row.Version, row.UpdatedAt) with { LayoutWarnings = [] }, shareId, x, y);
+        return (state, row, shareId, regionId);
     }
 
     private static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(token)));

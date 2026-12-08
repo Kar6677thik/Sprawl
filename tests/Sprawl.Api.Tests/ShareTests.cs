@@ -141,6 +141,14 @@ public sealed class ShareTests : IDisposable
         Assert.Equal(0, shown.Step);
         Assert.Equal(new LivePoint(10, 10), shown.Pointer);
 
+        // The owner drags the region away mid-talk: its old spot is now outside, its new one inside.
+        (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches",
+            new BatchRequest([new SetLayoutIntent([new LayoutItem(region.Id, region.X + 5000, region.Y)])]), Api.Json)).EnsureSuccessStatusCode();
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: inside), Api.Json);
+        Assert.Null((await Next()).Pointer);
+        await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(Pointer: new LivePoint(region.X + 5010, region.Y + 10)), Api.Json);
+        Assert.Equal(new LivePoint(10, 10), (await Next()).Pointer);
+
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/live")).StatusCode);
         Assert.False((await Next()).Live);
         Assert.Equal(HttpStatusCode.Forbidden, (await factory.Device().PostAsJsonAsync($"/api/v1/canvases/{canvasId}/live", new LiveState(), Api.Json)).StatusCode);
