@@ -52,9 +52,9 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection.KeyManagement.Xml
 builder.Services.AddAuthentication(SprawlSchemes.Selector)
     .AddPolicyScheme(SprawlSchemes.Selector, null, options =>
         // The listening port decides the scheme: cookies are ignored on the device port, bearer tokens everywhere else.
-        // The share port takes no sign-in at all: it gets the device scheme, which no browser can satisfy, and only anonymous routes.
+        // The share port takes no sign-in at all: its scheme authenticates no one, so cookies and tokens there count for nothing.
         options.ForwardDefaultSelector = context => context.RequestServices.GetRequiredService<Listeners>() is var listeners
-            && (listeners.IsDevice(context) || listeners.IsShare(context)) ? SprawlSchemes.Device : SprawlSchemes.Cookie)
+            && listeners.IsShare(context) ? SprawlSchemes.Anonymous : listeners.IsDevice(context) ? SprawlSchemes.Device : SprawlSchemes.Cookie)
     .AddCookie(SprawlSchemes.Cookie, options =>
     {
         options.Cookie.Name = "__Host-sprawl";
@@ -80,7 +80,8 @@ builder.Services.AddAuthentication(SprawlSchemes.Selector)
             }
         };
     })
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DeviceTokenHandler>(SprawlSchemes.Device, _ => { });
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DeviceTokenHandler>(SprawlSchemes.Device, _ => { })
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AnonymousHandler>(SprawlSchemes.Anonymous, _ => { });
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(SprawlClaims.ApiPolicy, policy => policy.RequireAuthenticatedUser().RequireClaim(SprawlClaims.Actor, ActorKinds.Owner, ActorKinds.Mcp))
