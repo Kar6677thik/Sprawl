@@ -53,12 +53,12 @@ public static class Shares
         // unfurled it keep their own copy: that is theirs to expire.
         shared.MapGet("/preview.png", async (string token, ShareStore shares, HttpContext context, CancellationToken ct) =>
         {
-            var (document, _) = await shares.Open(token, ct) ?? throw Closed();
+            var (document, shareId) = await shares.Open(token, ct) ?? throw Closed();
             var etag = $"\"p{document.Version}\"";
             context.Response.Headers.ETag = etag;
             context.Response.Headers.CacheControl = "public, no-cache";
             if (context.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
-            return Results.File(SharePreview.Render(document), "image/png");
+            return Results.File(Rendered(shareId, document), "image/png");
         });
         shared.MapGet("/widgets/{cardId}", async (string token, string cardId, string? theme, ShareStore shares, HttpContext context, CancellationToken ct) =>
         {
@@ -66,6 +66,19 @@ public static class Shares
             var card = document.Cards.FirstOrDefault(c => c.Id == cardId && c.Kind == CardKinds.Widget) ?? throw SprawlException.NotFound("No such widget in this share.");
             return Widgets.Serve(context, card, theme);
         });
+    }
+
+    // Drawing a preview costs real CPU, and anyone with the link may ask for it repeatedly: each (link, canvas version) is drawn
+    // once and kept. Concurrent first requests share one drawing. Small and bounded (a preview is ~50-100 KB): when full, start over.
+    private const int PreviewsKept = 64;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Share, long Version), Lazy<byte[]>> Previews = new();
+
+    private static byte[] Rendered(string shareId, CanvasDocument document)
+    {
+        if (Previews.Count >= PreviewsKept) Previews.Clear();
+        var key = (shareId, document.Version);
+        try { return Previews.GetOrAdd(key, _ => new Lazy<byte[]>(() => SharePreview.Render(document))).Value; }
+        catch { Previews.TryRemove(key, out _); throw; } // a failed drawing is not kept
     }
 
     /// <summary>
