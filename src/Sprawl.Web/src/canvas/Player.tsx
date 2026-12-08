@@ -47,6 +47,7 @@ export function Player(props: Props) {
   const { walkthrough, steps, index, box, onStep, onNext, onExit, playing, onPlay, wandered, onResume, gotoTitle, returnTitle, onPresenter, live, onGoLive, motion, onMotion } = props;
   const step = steps[index];
   const [menu, setMenu] = useState(false);
+  const [transcript, setTranscript] = useState(false);
   const narrow = useNarrow();
   const chapter = chapterAt(walkthrough, steps, index);
   const total = steps.length;
@@ -57,7 +58,8 @@ export function Player(props: Props) {
     <>
       {narrow
         ? <Deck steps={steps} index={index} onStep={onStep} motion={motion} />
-        : <Caption key={`${walkthrough.id}:${index}`} step={step} box={box} />}
+        : !transcript && <Caption key={`${walkthrough.id}:${index}`} step={step} box={box} />}
+      {transcript && !narrow && <Transcript walkthrough={walkthrough} steps={steps} index={index} onStep={onStep} onClose={() => setTranscript(false)} />}
       <div className="player" role="region" aria-label={`Walkthrough: ${walkthrough.title}`}>
         <div className="player-where">
           <span className="player-title">{walkthrough.title}</span>
@@ -77,6 +79,7 @@ export function Player(props: Props) {
         <div className="player-tools">
           {wandered && <button type="button" className="small" onClick={onResume}>Resume at step {index + 1}</button>}
           {live && <span className="player-live">Live · {live.viewers === 1 ? "1 viewer" : `${live.viewers} viewers`} <button type="button" className="quiet small" onClick={live.onStop}>Stop</button></span>}
+          {!narrow && <button type="button" className="quiet small" aria-pressed={transcript} title="The whole walkthrough as text" onClick={() => setTranscript((t) => !t)}>Transcript</button>}
           <button type="button" className="quiet small" aria-pressed={playing} onClick={() => onPlay(!playing)}>{playing ? "Pause" : "Autoplay"}</button>
           <button type="button" className="quiet small" aria-pressed={!motion} title="Motion: camera moves and travelling colour" onClick={() => onMotion(!motion)}>{motion ? "Still" : "Motion"}</button>
           {onGoLive && <button type="button" className="quiet small" title="Everyone with a share link follows your steps, view and laser" onClick={onGoLive}>Go live</button>}
@@ -111,6 +114,41 @@ function Caption({ step, box }: { step: PlayStep; box: Box | null }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * The walkthrough as text, chapter by chapter: for reading at one's own pace, for a screen reader, or to find a step.
+ * It takes the caption's place; the current step is marked and kept in view.
+ */
+function Transcript({ walkthrough, steps, index, onStep, onClose }: { walkthrough: Walkthrough; steps: PlayStep[]; index: number; onStep: (i: number) => void; onClose: () => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [index]);
+  const chapters = chapterAt(walkthrough, steps, 0)?.chapters ?? [];
+  return (
+    <aside className="transcript" aria-label={`Transcript: ${walkthrough.title}`}>
+      <header className="transcript-head">
+        <h2>{walkthrough.title}</h2>
+        <button type="button" className="icon-button" aria-label="Close the transcript" onClick={onClose}>×</button>
+      </header>
+      {walkthrough.summary && <p className="transcript-summary">{walkthrough.summary}</p>}
+      <ol ref={list} className="transcript-steps">
+        {steps.map((s, i) => {
+          const chapter = chapters.find((c) => c.start === i);
+          return (
+            <li key={i} {...(i === index ? { "aria-current": "step" as const } : {})}>
+              {chapter && <h3 className="transcript-chapter">{chapter.title}</h3>}
+              <button type="button" className="transcript-step" onClick={() => onStep(i)}>
+                <span className="transcript-n">{i + 1}</span>
+                <span className="transcript-text"><Body markdown={s.text} /></span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </aside>
   );
 }
 
