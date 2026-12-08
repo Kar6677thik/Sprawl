@@ -80,9 +80,8 @@ spec:
             - { name: Api__DatabasePath, value: /data/sprawl.db }
             # tailscale serve runs on the node and reaches the pod from its cni0 address.
             - { name: Api__TrustedProxies__0, value: "10.42.0.1" }
-            # Read-only share links: the public host cloudflared routes to :8082 (set once Orbit has the hostname; until then
-            # links are made on PublicOrigin and open only on the tailnet).
-            # - { name: Api__ShareOrigin, value: "https://<share host>" }
+            # Read-only share links: the public host cloudflared routes to :8082 (path-limited to the share routes).
+            - { name: Api__ShareOrigin, value: "https://share.karthiksurkanti.in" }
             # Nightly verified copies (02:00 UTC, newest 14 kept); the sprawl-backup CronJob ships them off the node.
             - { name: Api__Backup__Directory, value: /data/backups }
             - { name: Auth__CredentialFile, value: /run/sprawl/owner/verifier }
