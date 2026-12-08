@@ -71,14 +71,29 @@ public static class Shares
     // Drawing a preview costs real CPU, and anyone with the link may ask for it repeatedly: each (link, canvas version) is drawn
     // once and kept. Concurrent first requests share one drawing. Small and bounded (a preview is ~50-100 KB): when full, start over.
     private const int PreviewsKept = 64;
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Share, long Version), Lazy<byte[]>> Previews = new();
+    private static readonly Dictionary<(string Share, long Version), Lazy<byte[]>> Previews = [];
+    private static readonly Lock PreviewsGate = new();
 
     private static byte[] Rendered(string shareId, CanvasDocument document)
     {
-        if (Previews.Count >= PreviewsKept) Previews.Clear();
         var key = (shareId, document.Version);
-        try { return Previews.GetOrAdd(key, _ => new Lazy<byte[]>(() => SharePreview.Render(document))).Value; }
-        catch { Previews.TryRemove(key, out _); throw; } // a failed drawing is not kept
+        Lazy<byte[]>? drawing;
+        lock (PreviewsGate)
+        {
+            if (!Previews.TryGetValue(key, out drawing))
+            {
+                // Starting over never hurts a drawing in progress: whoever holds it still gets its result.
+                if (Previews.Count >= PreviewsKept) Previews.Clear();
+                Previews[key] = drawing = new Lazy<byte[]>(() => SharePreview.Render(document));
+            }
+        }
+        try { return drawing.Value; }
+        catch
+        {
+            // A failed drawing is not kept, and only that one goes: a newer attempt under the same key stays.
+            lock (PreviewsGate) if (Previews.TryGetValue(key, out var kept) && ReferenceEquals(kept, drawing)) Previews.Remove(key);
+            throw;
+        }
     }
 
     /// <summary>
