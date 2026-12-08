@@ -4,7 +4,7 @@ namespace Sprawl.Domain;
 
 /// <summary>
 /// What a read-only share link shows: the whole canvas, or one region with its groups, and nothing outside it. Connections and
-/// walkthroughs come along only when everything they touch is inside; a card's detail link to a region outside is dropped. Tags
+/// walkthroughs come along only when everything they touch or name is inside; a card's detail link to a region outside is dropped. Tags
 /// and the collection (how the owner files the canvas) are left out.
 /// </summary>
 public static class ShareView
@@ -27,8 +27,12 @@ public static class ShareView
             view.Connections[connection.Id] = connection;
         foreach (var sketch in state.Sketches.Values.Where(s => regionId is null || (s.RegionId is not null && keep.Contains(s.RegionId))))
             view.Sketches[sketch.Id] = sketch;
+        // A walkthrough comes along only when every item it lights or marks is shared too: a step may name a card in a region
+        // outside the share by id, and its id and mark note must not reach an anonymous reader.
+        var visible = ids.Concat(view.Connections.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var walkthrough in state.Walkthroughs.Values.Where(w => keep.Contains(w.RegionId)))
-            view.Walkthroughs[walkthrough.Id] = walkthrough;
+            if (walkthrough.Steps.All(step => (step.Highlight ?? []).All(visible.Contains) && (step.Marks ?? []).All(m => visible.Contains(m.Target))))
+                view.Walkthroughs[walkthrough.Id] = walkthrough;
         return view;
     }
 }

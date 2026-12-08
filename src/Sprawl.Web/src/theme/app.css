@@ -398,7 +398,9 @@ input::placeholder { color: var(--text-faint); }
 .flow.is-sketch .shape-glyph { filter: url(#sketch-filter); }
 
 /* Share links: the dialog that makes them, and the badge on a shared view. */
-.share-sheet { width: min(520px, calc(100vw - 32px)); }
+.share-sheet { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.share-sheet .panel-header { flex: none; }
+.share-sheet .panel-body { min-height: 0; overflow-y: auto; }
 .share-note { margin: 0 0 12px; color: var(--text-muted); font-size: 13px; }
 .share-made { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-top: 12px; }
 .share-made input { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }

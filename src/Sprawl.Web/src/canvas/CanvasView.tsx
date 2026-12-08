@@ -561,6 +561,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key;
       if (replaying) return; // Replay owns the keyboard; nothing may edit a past state.
+      if (sharing) return; // The Share dialog is modal: Delete or Ctrl+Z there must never reach the canvas behind it.
       if (quiz && !mod && key === "Escape") { event.preventDefault(); setQuiz(null); return; }
       if (walking && active && !mod) {
         const moves: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 };
@@ -637,7 +638,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canvas, composing, mermaidDraft, deleteSelection, flow, focus, openPalette, palette, present, presenting, readOnly, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
+  }, [canvas, composing, mermaidDraft, sharing, deleteSelection, flow, focus, openPalette, palette, present, presenting, readOnly, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
 
   const connectTitle = connectFrom ? doc.cards.find((c) => c.id === connectFrom)?.title ?? doc.regions.find((r) => r.id === connectFrom)?.title : null;
 

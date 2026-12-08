@@ -141,6 +141,49 @@ public sealed class ShareTests : IDisposable
     }
 
     [Fact]
+    public async Task A_walkthrough_that_names_anything_outside_the_share_stays_private()
+    {
+        var (owner, canvasId, refs) = await Seed();
+        var steps = new object[]
+        {
+            new { type = "addWalkthrough", region = "Public part", title = "Safe tour", steps = new[] { new { text = "The idea.", highlight = new[] { refs["a"] } } } },
+            new { type = "addWalkthrough", region = "Public part", title = "Leaky tour", steps = new object[]
+                { new { text = "Look over there.", highlight = new[] { refs["a"] }, marks = new[] { new { target = refs["s"], state = "hot", note = "secret note" } } } } },
+        };
+        Assert.True((await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new { intents = steps }, Api.Json)).IsSuccessStatusCode);
+        var share = await Share(owner, canvasId, new { region = "Public part" });
+        var response = await Public().GetAsync($"/api/v1/shared/{Token(share)}");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Safe tour", text);
+        Assert.DoesNotContain("Leaky tour", text);
+        Assert.DoesNotContain(refs["s"], text);
+        Assert.DoesNotContain("secret note", text);
+        Assert.DoesNotContain("Secret idea", text);
+    }
+
+    [Fact]
+    public async Task An_ambiguous_region_title_is_refused_and_expired_links_free_their_place()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var groups = new object[]
+        {
+            new { type = "addRegion", title = "Overview", parent = "Public part" },
+            new { type = "addRegion", title = "Overview", parent = "Private part" },
+        };
+        Assert.True((await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/batches", new { intents = groups }, Api.Json)).IsSuccessStatusCode);
+        var ambiguous = await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { region = "Overview" }, Api.Json);
+        Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+        Assert.Contains("Several regions", await ambiguous.Content.ReadAsStringAsync());
+
+        for (var i = 0; i < 50; i++) await Share(owner, canvasId, new { expiresInDays = 1 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { }, Api.Json)).StatusCode); // 50 working links
+        factory.Clock.Advance(TimeSpan.FromDays(2));
+        owner = await factory.Owner();
+        Assert.Empty(await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>());
+        Assert.Equal(HttpStatusCode.Created, (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { }, Api.Json)).StatusCode);
+    }
+
+    [Fact]
     public async Task Readers_are_rate_limited_per_address()
     {
         var (owner, canvasId, _) = await Seed();

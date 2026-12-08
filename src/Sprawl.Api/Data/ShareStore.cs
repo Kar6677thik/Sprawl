@@ -22,9 +22,16 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
         if (!string.IsNullOrWhiteSpace(request.Region))
         {
             var wanted = request.Region.Trim();
-            region = state.Regions.GetValueOrDefault(wanted)
-                     ?? state.Regions.Values.Where(r => Text.SameTitle(r.Title, wanted)).OrderBy(r => r.ParentId is null ? 0 : 1).FirstOrDefault()
-                     ?? throw SprawlException.NotFound($"No region '{wanted}' on this canvas.");
+            region = state.Regions.GetValueOrDefault(wanted);
+            if (region is null)
+            {
+                // A title must name one region: two groups called "Overview" would otherwise share whichever came first.
+                var matches = state.Regions.Values.Where(r => Text.SameTitle(r.Title, wanted)).ToList();
+                var top = matches.Where(r => r.ParentId is null).ToList();
+                region = top.Count == 1 ? top[0] : matches.Count == 1 ? matches[0]
+                    : matches.Count == 0 ? throw SprawlException.NotFound($"No region '{wanted}' on this canvas.")
+                    : throw SprawlException.Invalid($"Several regions are called '{wanted}'; choose one by id: {string.Join(", ", matches.Select(r => r.Id).Order(StringComparer.Ordinal))}.");
+            }
         }
         if (request.ExpiresInDays is { } days && !AllowedDays.Contains(days))
             throw SprawlException.Invalid("A link expires after 1, 7 or 30 days, or never (leave expiresInDays out).");
@@ -37,7 +44,9 @@ public sealed class ShareStore(Database database, CanvasStore canvases, TimeProv
 
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
-        await using (var count = connection.Command(transaction, "SELECT count(*) FROM shares WHERE canvas_id = $c AND revoked_at IS NULL", ("$c", canvasId)))
+        // The same "still works" test as List: expired links neither show nor count.
+        await using (var count = connection.Command(transaction,
+            "SELECT count(*) FROM shares WHERE canvas_id = $c AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $now)", ("$c", canvasId), ("$now", Sql.Iso(now))))
             if ((long)(await count.ExecuteScalarAsync(cancellationToken))! >= Limits.SharesPerCanvas)
                 throw SprawlException.Limit($"A canvas has at most {Limits.SharesPerCanvas} active links; revoke some first.");
         await connection.Exec(transaction,

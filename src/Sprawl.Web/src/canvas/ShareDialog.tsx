@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CanvasDocument, ShareLink } from "../api/types";
 
@@ -22,6 +22,23 @@ export function ShareDialog({ doc, regionId, onClose }: { doc: CanvasDocument; r
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canvasId = doc.meta.id;
+  const sheet = useRef<HTMLDivElement>(null);
+
+  // A modal: focus moves in, Tab stays inside, and focus returns to where it was when the dialog closes.
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sheet.current?.querySelector<HTMLElement>("select, input, button")?.focus();
+    return () => before?.focus();
+  }, []);
+  const trap = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+    if (event.key !== "Tab" || !sheet.current) return;
+    const items = [...sheet.current.querySelectorAll<HTMLElement>("button, input, select, textarea, [href]")].filter((el) => !el.hasAttribute("disabled"));
+    if (items.length === 0) return;
+    const [first, last] = [items[0]!, items[items.length - 1]!];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
   const tops = doc.regions.filter((r) => !r.parentId);
 
   const refresh = useCallback(() => { api.shares(canvasId).then(setLinks, (e: Error) => setError(e.message)); }, [canvasId]);
@@ -43,7 +60,7 @@ export function ShareDialog({ doc, regionId, onClose }: { doc: CanvasDocument; r
 
   return (
     <div className="overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="sheet share-sheet" role="dialog" aria-modal="true" aria-label="Share read-only" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div ref={sheet} className="sheet share-sheet" role="dialog" aria-modal="true" aria-label="Share read-only" onKeyDown={trap}>
         <header className="panel-header">
           <span className="panel-title">Share read-only</span>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">×</button>

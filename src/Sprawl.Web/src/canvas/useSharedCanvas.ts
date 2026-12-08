@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { CanvasDocument } from "../api/types";
 import type { CanvasController } from "./useCanvas";
 
@@ -15,13 +15,19 @@ export function useSharedCanvas(token: string): CanvasController {
   const [notice, setNotice] = useState<CanvasController["notice"]>(null);
   const etag = useRef<string | undefined>(undefined);
   const noticeId = useRef(0);
+  const request = useRef(0);
 
   const reload = useCallback(async () => {
+    const mine = ++request.current;
     try {
       const result = await api.shared(token, etag.current);
+      if (mine !== request.current) return; // a newer check has already answered
       if (result) { setDoc(result.doc); etag.current = result.etag ?? undefined; }
       setError(null);
     } catch (failure) {
+      if (mine !== request.current) return;
+      // 404: revoked, expired or gone. Stop showing the canvas. Anything else (offline, 429) keeps it and retries next time.
+      if (failure instanceof ApiError && failure.status === 404) { setDoc(null); etag.current = undefined; }
       setError(failure instanceof Error ? failure.message : "This link could not be opened.");
     }
   }, [token]);
