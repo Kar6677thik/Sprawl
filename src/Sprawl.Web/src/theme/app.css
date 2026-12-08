@@ -387,3 +387,22 @@ input::placeholder { color: var(--text-faint); }
 .icon-picker button { display: grid; place-items: center; height: 32px; padding: 0; border-radius: 8px; color: var(--text-muted); }
 .icon-picker button.is-on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .flow.is-sketch .shape-glyph { filter: url(#sketch-filter); }
+
+/* Share links: the dialog that makes them, and the badge on a shared view. */
+.share-sheet { width: min(520px, calc(100vw - 32px)); }
+.share-note { margin: 0 0 12px; color: var(--text-muted); font-size: 13px; }
+.share-made { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-top: 12px; }
+.share-made input { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.share-made .share-note { grid-column: 1 / -1; margin: 0; }
+.share-error { color: oklch(0.58 0.17 25); font-size: 13px; }
+.share-heading { margin: 18px 0 8px; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.share-heading span { color: var(--text-faint); font-weight: 500; }
+.share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.share-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.share-what { font-size: 13px; font-weight: 550; }
+.share-when { grid-row: 2; color: var(--text-faint); font-size: 12px; }
+.share-list li button { grid-row: 1 / span 2; grid-column: 2; }
+.share-badge { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 550; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
+.canvas-page.is-shared .bar-title { min-width: 0; }
+
+.canvas-page.is-shared .react-flow__handle.port { display: none; }

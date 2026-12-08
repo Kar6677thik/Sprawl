@@ -1,0 +1,154 @@
+using System.Net;
+using System.Net.Http.Json;
+using Sprawl.Contracts;
+
+namespace Sprawl.Api.Tests;
+
+/// <summary>Read-only share links: made by the owner only, scoped, revocable, expiring, and the public port reads nothing else.</summary>
+public sealed class ShareTests : IDisposable
+{
+    private const int SharePort = 9082;
+    private readonly SprawlFactory factory = new();
+
+    public ShareTests()
+    {
+        factory.Settings["Api:SharePort"] = SharePort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        factory.Settings["Api:ShareOrigin"] = "https://share.example.test";
+        factory.Settings["Api:ShareRequestsPerMinute"] = "40";
+    }
+
+    public void Dispose() => factory.Dispose();
+
+    private HttpClient Public()
+    {
+        var client = factory.CreateClient(new() { BaseAddress = new Uri("http://localhost"), HandleCookies = false, AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add(TestConnectionFilter.PortHeader, SharePort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return client;
+    }
+
+    private async Task<(HttpClient Owner, string CanvasId, Dictionary<string, string> Refs)> Seed()
+    {
+        var owner = await factory.Owner();
+        var response = await owner.PostAsJsonAsync("/api/v1/canvases", new CreateCanvasRequest("Shared map", "What we share.", ["private-tag"], "Private collection",
+        [
+            new AddRegionIntent("Public part", "p"),
+            new AddRegionIntent("Private part", "x"),
+            new AddCardIntent(CardKinds.Idea, "Visible idea", "p", "a"),
+            new AddCardIntent(CardKinds.Widget, "Visible widget", "p", "w", "<p>hi</p>"),
+            new AddCardIntent(CardKinds.Idea, "Secret idea", "x", "s"),
+            new AddCardIntent(CardKinds.Widget, "Secret widget", "x", "sw", "<p>secret</p>"),
+            new ConnectIntent("a", "s"),
+        ]), Api.Json);
+        var created = await response.Read<BatchResult>();
+        return (owner, created.CanvasId, created.Refs.ToDictionary());
+    }
+
+    private static async Task<CreatedShare> Share(HttpClient owner, string canvasId, object request) =>
+        await (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", request, Api.Json)).Read<CreatedShare>();
+
+    private static string Token(CreatedShare share) => share.Url[(share.Url.IndexOf("/s/", StringComparison.Ordinal) + 3)..];
+
+    [Fact]
+    public async Task A_whole_canvas_link_reads_the_canvas_without_signing_in_and_nothing_private_about_it()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var share = await Share(owner, canvasId, new { label = "For Asha" });
+        Assert.StartsWith("https://share.example.test/s/", share.Url);
+        Assert.Equal(43, Token(share).Length);
+        Assert.Null(share.Share.ExpiresAt);
+
+        var reader = Public();
+        var response = await reader.GetAsync($"/api/v1/shared/{Token(share)}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("noindex, nofollow, noarchive", response.Headers.GetValues("X-Robots-Tag").Single());
+        var document = await response.Read<CanvasDocument>();
+        Assert.Equal("Shared map", document.Meta.Title);
+        Assert.Empty(document.Meta.Tags);
+        Assert.Null(document.Meta.Collection);
+        Assert.Equal(4, document.Cards.Count);
+
+        // Polling an unchanged canvas costs a 304.
+        var again = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/shared/{Token(share)}");
+        again.Headers.TryAddWithoutValidation("If-None-Match", response.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.NotModified, (await reader.SendAsync(again)).StatusCode);
+
+        var listed = await (await owner.GetAsync($"/api/v1/canvases/{canvasId}/shares")).Read<List<ShareLink>>();
+        Assert.Equal("For Asha", Assert.Single(listed).Label);
+    }
+
+    [Fact]
+    public async Task A_region_link_shows_only_that_region_and_its_widgets()
+    {
+        var (owner, canvasId, refs) = await Seed();
+        var share = await Share(owner, canvasId, new { region = "Public part", expiresInDays = 7 });
+        Assert.Equal("Public part", share.Share.RegionTitle);
+        var reader = Public();
+        var document = await (await reader.GetAsync($"/api/v1/shared/{Token(share)}")).Read<CanvasDocument>();
+        Assert.Equal(["Public part"], document.Regions.Select(r => r.Title));
+        Assert.Equal(["Visible idea", "Visible widget"], document.Cards.Select(c => c.Title).Order());
+        Assert.Empty(document.Connections); // the connection to the private region goes too
+
+        var widget = await reader.GetAsync($"/api/v1/shared/{Token(share)}/widgets/{refs["w"]}?theme=dark");
+        Assert.Equal(HttpStatusCode.OK, widget.StatusCode);
+        Assert.Contains("connect-src 'none'", widget.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{Token(share)}/widgets/{refs["sw"]}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Links_stop_working_when_revoked_or_expired_and_bad_requests_are_refused()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var reader = Public();
+        var revoked = await Share(owner, canvasId, new { });
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/canvases/{canvasId}/shares/{revoked.Share.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{Token(revoked)}")).StatusCode);
+
+        var week = await Share(owner, canvasId, new { expiresInDays = 7 });
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/shared/{Token(week)}")).StatusCode);
+        factory.Clock.Advance(TimeSpan.FromDays(8));
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{Token(week)}")).StatusCode);
+        owner = await factory.Owner(); // the jump also ended the owner's session (7 days at most)
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { expiresInDays = 3 }, Api.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { region = "No such region" }, Api.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync("/api/v1/shared/not-a-token")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{new string('a', 43)}")).StatusCode);
+
+        // A link to a canvas in the trash opens nothing.
+        var live = await Share(owner, canvasId, new { });
+        var version = (await (await owner.GetAsync($"/api/v1/canvases/{canvasId}")).Read<CanvasDocument>()).Version;
+        var trash = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/canvases/{canvasId}");
+        trash.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        Assert.True((await owner.SendAsync(trash)).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"/api/v1/shared/{Token(live)}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_makes_links_and_the_public_port_reads_nothing_but_shares()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var device = factory.Device();
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.PostAsJsonAsync($"/api/v1/canvases/{canvasId}/shares", new { }, Api.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.GetAsync($"/api/v1/canvases/{canvasId}/shares")).StatusCode);
+
+        var share = await Share(owner, canvasId, new { });
+        var reader = Public();
+        reader.DefaultRequestHeaders.Authorization = new("Bearer", SprawlFactory.DeviceToken); // even with a valid device token
+        foreach (var path in new[] { "/api/v1/canvases", $"/api/v1/canvases/{canvasId}", $"/api/v1/canvases/{canvasId}/shares", "/api/v1/session", "/health/ready", "/" })
+            Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.PostAsJsonAsync($"/api/v1/shared/{Token(share)}", new { }, Api.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/shared/{Token(share)}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Readers_are_rate_limited_per_address()
+    {
+        var (owner, canvasId, _) = await Seed();
+        var share = await Share(owner, canvasId, new { });
+        var reader = Public();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 45; i++) statuses.Add((await reader.GetAsync($"/api/v1/shared/{Token(share)}")).StatusCode);
+        Assert.Equal(40, statuses.Count(s => s == HttpStatusCode.OK));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+    }
+}

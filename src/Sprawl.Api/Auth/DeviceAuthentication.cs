@@ -32,6 +32,7 @@ public static class SprawlSchemes
 public sealed class Listeners(IOptions<ApiOptions> options)
 {
     public bool IsDevice(HttpContext context) => options.Value.DevicePort > 0 && context.Connection.LocalPort == options.Value.DevicePort;
+    public bool IsShare(HttpContext context) => options.Value.SharePort > 0 && context.Connection.LocalPort == options.Value.SharePort;
 }
 
 /// <summary>SHA-256 hashes of accepted device tokens. Only the hash is ever stored or configured.</summary>

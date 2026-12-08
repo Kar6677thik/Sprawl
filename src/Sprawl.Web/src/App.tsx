@@ -4,12 +4,18 @@ import type { Session } from "./api/types";
 import { SignIn } from "./auth/SignIn";
 import { CanvasPage } from "./canvas/CanvasPage";
 import { Home } from "./home/Home";
-import { parseRoute, usePath } from "./router";
+import { parseRoute, usePath, type Route } from "./router";
+import { SharePage } from "./canvas/SharePage";
 
 export function App() {
+  const route = parseRoute(usePath());
+  // A share link needs no session: it never asks who you are, and the public share host answers nothing else.
+  return route.name === "share" ? <SharePage token={route.token} /> : <OwnerApp route={route} />;
+}
+
+function OwnerApp({ route }: { route: Route }) {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const route = parseRoute(usePath());
 
   const refresh = useCallback(() => {
     api.session().then(setSession, (failure: Error) => setError(failure.message));

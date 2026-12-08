@@ -160,8 +160,13 @@ function PlayButton({ regionId }: { regionId: string }) {
  * opaque origin with no access to Sprawl's cookies, storage or API, and the server's policy for it allows no network at all.
  * nodrag/nowheel let the owner use its controls without moving the canvas.
  */
+/** Where widget pages come from: the owner's API by default, a share link's scoped address on a shared canvas. */
+export const WidgetUrlContext = createContext<((cardId: string, theme: string) => string) | null>(null);
+
 function WidgetFrame({ canvasId, card }: { canvasId: string; card: CardNode["data"]["card"] }) {
-  const src = `/api/v1/canvases/${encodeURIComponent(canvasId)}/cards/${encodeURIComponent(card.id)}/widget?theme=${currentTheme()}&v=${encodeURIComponent(card.updatedAt)}`;
+  const custom = useContext(WidgetUrlContext);
+  const base = custom ? custom(card.id, currentTheme()) : `/api/v1/canvases/${encodeURIComponent(canvasId)}/cards/${encodeURIComponent(card.id)}/widget?theme=${currentTheme()}`;
+  const src = `${base}&v=${encodeURIComponent(card.updatedAt)}`;
   return <iframe className="widget-frame nodrag nowheel nopan" title={card.title} src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" loading="lazy" />;
 }
 

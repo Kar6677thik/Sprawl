@@ -1,0 +1,105 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using Sprawl.Contracts;
+using Sprawl.Domain;
+
+namespace Sprawl.Api.Data;
+
+/// <summary>
+/// Read-only share links. A link's token is 32 random bytes (base64url) shown once at creation; only its SHA-256 is stored, so the
+/// database never holds anything that opens a canvas. A link may be scoped to one region, may expire, and may be revoked.
+/// </summary>
+public sealed class ShareStore(Database database, CanvasStore canvases, TimeProvider clock)
+{
+    public const int TokenLength = 43;
+    private static readonly int[] AllowedDays = [1, 7, 30];
+
+    public async Task<(ShareLink Share, string Token)> Create(string canvasId, CreateShareRequest request, CancellationToken cancellationToken)
+    {
+        var (_, state) = await canvases.Current(canvasId, cancellationToken);
+        Region? region = null;
+        if (!string.IsNullOrWhiteSpace(request.Region))
+        {
+            var wanted = request.Region.Trim();
+            region = state.Regions.GetValueOrDefault(wanted)
+                     ?? state.Regions.Values.Where(r => Text.SameTitle(r.Title, wanted)).OrderBy(r => r.ParentId is null ? 0 : 1).FirstOrDefault()
+                     ?? throw SprawlException.NotFound($"No region '{wanted}' on this canvas.");
+        }
+        if (request.ExpiresInDays is { } days && !AllowedDays.Contains(days))
+            throw SprawlException.Invalid("A link expires after 1, 7 or 30 days, or never (leave expiresInDays out).");
+        var label = string.IsNullOrWhiteSpace(request.Label) ? null : Text.Title(request.Label, Limits.ShareLabel, "label");
+
+        var token = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var now = clock.GetUtcNow();
+        var share = new ShareLink("sh_" + Base64Url(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant().Replace('-', 'x').Replace('_', 'y'),
+            canvasId, region?.Id, region?.Title, label, now, request.ExpiresInDays is { } d ? now.AddDays(d) : null);
+
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        await using (var count = connection.Command(transaction, "SELECT count(*) FROM shares WHERE canvas_id = $c AND revoked_at IS NULL", ("$c", canvasId)))
+            if ((long)(await count.ExecuteScalarAsync(cancellationToken))! >= Limits.SharesPerCanvas)
+                throw SprawlException.Limit($"A canvas has at most {Limits.SharesPerCanvas} active links; revoke some first.");
+        await connection.Exec(transaction,
+            "INSERT INTO shares (id, canvas_id, region_id, label, token_sha256, created_at, expires_at) VALUES ($id, $c, $r, $l, $h, $at, $exp)", cancellationToken,
+            ("$id", share.Id), ("$c", canvasId), ("$r", share.RegionId), ("$l", label), ("$h", Hash(token)), ("$at", Sql.Iso(now)),
+            ("$exp", share.ExpiresAt is { } e ? Sql.Iso(e) : null));
+        await transaction.CommitAsync(cancellationToken);
+        return (share, token);
+    }
+
+    /// <summary>The canvas's links that still work (not revoked, not expired), newest first.</summary>
+    public async Task<List<ShareLink>> List(string canvasId, CancellationToken cancellationToken)
+    {
+        await canvases.Row(canvasId, cancellationToken);
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var command = connection.Command(null,
+            "SELECT s.id, s.canvas_id, s.region_id, (SELECT title FROM regions WHERE id = s.region_id), s.label, s.created_at, s.expires_at " +
+            "FROM shares s WHERE s.canvas_id = $c AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > $now) ORDER BY s.created_at DESC",
+            ("$c", canvasId), ("$now", Sql.Iso(clock.GetUtcNow())));
+        var links = new List<ShareLink>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            links.Add(new(reader.GetString(0), reader.GetString(1), reader.NullableString(2), reader.NullableString(3), reader.NullableString(4), reader.Time(5), reader.NullableTime(6)));
+        return links;
+    }
+
+    public async Task Revoke(string canvasId, string shareId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var command = connection.Command(null, "UPDATE shares SET revoked_at = $now WHERE id = $id AND canvas_id = $c AND revoked_at IS NULL",
+            ("$now", Sql.Iso(clock.GetUtcNow())), ("$id", shareId), ("$c", canvasId));
+        if (await command.ExecuteNonQueryAsync(cancellationToken) == 0) throw SprawlException.NotFound("No such active link on this canvas.");
+    }
+
+    /// <summary>
+    /// The canvas a token opens, filtered to its scope, or null when the token is malformed, unknown, revoked or expired, the canvas
+    /// is in the trash, or the shared region is gone: all of them look the same from outside.
+    /// </summary>
+    public async Task<(CanvasDocument Document, string ShareId)?> Open(string token, CancellationToken cancellationToken)
+    {
+        if (token.Length != TokenLength || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
+        string shareId, canvasId;
+        string? regionId;
+        await using (var connection = await database.OpenAsync(cancellationToken))
+        await using (var command = connection.Command(null,
+            "SELECT s.id, s.canvas_id, s.region_id FROM shares s JOIN canvases v ON v.id = s.canvas_id AND v.deleted_at IS NULL " +
+            "WHERE s.token_sha256 = $h AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > $now)",
+            ("$h", Hash(token)), ("$now", Sql.Iso(clock.GetUtcNow()))))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            if (!await reader.ReadAsync(cancellationToken)) return null;
+            (shareId, canvasId, regionId) = (reader.GetString(0), reader.GetString(1), reader.NullableString(2));
+        }
+        CanvasRow row;
+        CanvasState state;
+        try { (row, state) = await canvases.Current(canvasId, cancellationToken); }
+        catch (SprawlException error) when (error.Status == 404) { return null; }
+        if (regionId is not null && !state.Regions.ContainsKey(regionId)) return null;
+        return (CanvasStore.ToDocument(ShareView.Filter(state, regionId), row.Version, row.UpdatedAt) with { LayoutWarnings = [] }, shareId);
+    }
+
+    private static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(token)));
+
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}

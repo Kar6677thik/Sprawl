@@ -1,4 +1,4 @@
-import type { BatchRequest, BatchResult, CanvasDocument, CanvasInsights, CardContext, LinkTarget, ReviewGrade, ReviewQueue, ReviewState, CanvasSummary, HistoryEntry, SearchResult, Session } from "./types";
+import type { CreatedShare, ShareLink, BatchRequest, BatchResult, CanvasDocument, CanvasInsights, CardContext, LinkTarget, ReviewGrade, ReviewQueue, ReviewState, CanvasSummary, HistoryEntry, SearchResult, Session } from "./types";
 
 /** A refused request, carrying the API's stable problem `code` (see ErrorCodes in Sprawl.Contracts). */
 export class ApiError extends Error {
@@ -72,6 +72,23 @@ export class SprawlClient {
 
   importCanvas = (title: string, canvas: unknown) =>
     this.json<BatchResult>("POST", "/api/v1/canvases/import", { title, canvas, requestId: crypto.randomUUID() });
+
+  shares = (canvasId: string) => this.json<ShareLink[]>("GET", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares`);
+  createShare = (canvasId: string, request: { region?: string; expiresInDays?: number; label?: string }) =>
+    this.json<CreatedShare>("POST", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares`, request);
+  revokeShare = (canvasId: string, shareId: string) =>
+    this.json<void>("DELETE", `/api/v1/canvases/${encodeURIComponent(canvasId)}/shares/${encodeURIComponent(shareId)}`);
+
+  /** A shared canvas by its link's token; null when it has not changed since `etag`. Needs no session. */
+  shared = async (token: string, etag?: string): Promise<{ doc: CanvasDocument; etag: string | null } | null> => {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (etag) headers["If-None-Match"] = etag;
+    const response = await this.fetcher(`/api/v1/shared/${encodeURIComponent(token)}`, { headers, credentials: "omit" });
+    if (response.status === 304) return null;
+    const text = await response.text();
+    if (!response.ok) throw toError(response.status, text);
+    return { doc: JSON.parse(text) as CanvasDocument, etag: response.headers.get("ETag") };
+  };
 
   reviews = (canvas?: string, limit = 50) =>
     this.json<ReviewQueue>("GET", `/api/v1/reviews?limit=${limit}${canvas ? `&canvas=${encodeURIComponent(canvas)}` : ""}`);

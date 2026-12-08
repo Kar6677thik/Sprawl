@@ -195,6 +195,8 @@ public static class Limits
     public const int SketchesPerCanvas = 1000;
     public const int SketchSize = 20000;
     public const int Mermaid = 20000;
+    public const int SharesPerCanvas = 50;
+    public const int ShareLabel = 80;
     public const int DiagramNodes = 300;
     public const int WalkthroughSteps = 40;
     public const int StepText = 2000;

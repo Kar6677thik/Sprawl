@@ -24,13 +24,19 @@ public static class Widgets
             var (_, state) = await store.Current(id, ct);
             var card = state.Cards.GetValueOrDefault(cardId) ?? throw SprawlException.NotFound($"Card {cardId} is not on canvas {id}.");
             if (card.Kind != CardKinds.Widget) throw SprawlException.Invalid("That card is not a widget.");
-            var headers = context.Response.Headers;
-            headers.ContentSecurityPolicy = Policy;
-            headers.XFrameOptions = "SAMEORIGIN";
-            headers.CacheControl = "no-store";
-            headers["Cross-Origin-Resource-Policy"] = "same-origin";
-            return Results.Text(Document(card.Body, theme == "dark"), "text/html; charset=utf-8");
+            return Serve(context, card, theme);
         }).RequireAuthorization(SprawlClaims.OwnerPolicy);
+    }
+
+    /// <summary>A widget card's page, with the policy that keeps it from reaching anything (also used by share links).</summary>
+    public static IResult Serve(HttpContext context, Card card, string? theme)
+    {
+        var headers = context.Response.Headers;
+        headers.ContentSecurityPolicy = Policy;
+        headers.XFrameOptions = "SAMEORIGIN";
+        headers.CacheControl = "no-store";
+        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        return Results.Text(Document(card.Body, theme == "dark"), "text/html; charset=utf-8");
     }
 
     /// <summary>A full document as written, or a fragment wrapped in a page with Sprawl's type and colours.</summary>

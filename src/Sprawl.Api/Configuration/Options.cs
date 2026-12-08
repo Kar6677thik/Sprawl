@@ -10,6 +10,15 @@ public sealed class ApiOptions
     [Required, Url] public string PublicOrigin { get; set; } = "https://localhost:7543";
     /// <summary>The listening port that accepts only the MCP device token (never cookies). 0 disables device access.</summary>
     [Range(0, 65535)] public int DevicePort { get; set; } = 8081;
+    /// <summary>
+    /// The listening port for read-only share links (the public route points here). It serves only the share page, its assets
+    /// and the shared-canvas API: no sign-in of any kind is accepted on it. 0 disables it.
+    /// </summary>
+    [Range(0, 65535)] public int SharePort { get; set; }
+    /// <summary>The public origin share links are made with, e.g. https://share.example.net. Empty: links use PublicOrigin.</summary>
+    public string ShareOrigin { get; set; } = "";
+    /// <summary>Requests per minute one client address may make to shared canvases.</summary>
+    [Range(10, 10_000)] public int ShareRequestsPerMinute { get; set; } = 120;
     [Required] public string DatabasePath { get; set; } = "";
     /// <summary>Seed the sample canvas into an empty database. Development only.</summary>
     public bool SeedSample { get; set; }

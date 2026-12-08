@@ -9,3 +9,12 @@ describe("parseRoute", () => {
     expect(parseRoute("/")).toEqual({ name: "home" });
   });
 });
+
+describe("share links", () => {
+  it("open as a share route only with a full-length token", () => {
+    const token = "A".repeat(40) + "-_9";
+    expect(parseRoute(`/s/${token}`)).toEqual({ name: "share", token });
+    expect(parseRoute("/s/short")).toEqual({ name: "home" });
+    expect(parseRoute(`/s/${token}/extra`)).toEqual({ name: "home" });
+  });
+});

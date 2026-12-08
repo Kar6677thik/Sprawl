@@ -365,3 +365,19 @@ export interface CanvasInsights {
   hubs: { card: CardRef; degree: number }[];
   tags: { tag: string; count: number }[];
 }
+
+/** A read-only share link to a canvas or one region. Its token is shown once, in `CreatedShare.url`. */
+export interface ShareLink {
+  id: string;
+  canvasId: string;
+  regionId: string | null;
+  regionTitle: string | null;
+  label: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface CreatedShare {
+  share: ShareLink;
+  url: string;
+}

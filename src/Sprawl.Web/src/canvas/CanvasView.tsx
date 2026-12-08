@@ -10,6 +10,7 @@ import { Composer, type ComposerMode } from "./Composer";
 import { edgeTypes } from "./edges";
 import { absolute, diagramMembers, LINK_EDGE_PREFIX, loopMembers, toEdges, toLinkEdges, toNodes, type SprawlNode } from "./flow";
 import { loopBadges } from "./loops";
+import { ShareDialog } from "./ShareDialog";
 import { MermaidDialog, type MermaidDraft } from "./MermaidDialog";
 import { isDiagram, type RegionLayout } from "../api/types";
 import { regionAt, relativeTo } from "./geometry";
@@ -22,7 +23,7 @@ import type { Stroke } from "./ink";
 import { LinkContext, type LinkActions } from "./parts";
 import { LinkIndex, mayBeExternal } from "./semantics";
 import { warmTidy } from "./tidy";
-import { DetailContext, LoopContext, MarkContext, nodeTypes, WalkthroughContext, ZoomLevelContext } from "./nodes";
+import { WidgetUrlContext, DetailContext, LoopContext, MarkContext, nodeTypes, WalkthroughContext, ZoomLevelContext } from "./nodes";
 import { WalkthroughPlayer } from "./WalkthroughPlayer";
 import { litFor, marksOf, walkthroughsOf } from "./walkthrough";
 import { Shortcuts } from "./Shortcuts";
@@ -48,6 +49,10 @@ const CAPTURE = { kind: "card" as const, where: `in ${INBOX}`, region: INBOX, ca
 interface Props {
   canvas: CanvasController;
   initialFocus?: string | null;
+  /** A share link's view: look, zoom, play walkthroughs and present; nothing that changes the canvas or reaches beyond it. */
+  readOnly?: boolean;
+  /** Where a widget card's page is served from (share links use their own, scoped address). */
+  widgetUrl?: (cardId: string, theme: string) => string;
 }
 
 export function CanvasView(props: Props) {
@@ -61,7 +66,7 @@ export function CanvasView(props: Props) {
 type Panel = { kind: "card"; id: string } | { kind: "history" } | { kind: "insights" } | { kind: "review" } | null;
 type Composing = (ComposerMode & { region?: string; at?: { x: number; y: number }; capture?: boolean }) | null;
 
-function Flow({ canvas, initialFocus }: Props) {
+function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
   // While replaying history the view draws a past, read-only state instead of the live document.
   const [replaying, setReplaying] = useState(false);
   const [pastDoc, setPastDoc] = useState<CanvasDocument | null>(null);
@@ -80,6 +85,7 @@ function Flow({ canvas, initialFocus }: Props) {
   const [sketch, setSketch] = useState(() => localStorage.getItem("sprawl.sketch") === "1");
   const [ink, setInk] = useState<{ tint: InkTint; width: number } | null>(null);
   const [mermaidDraft, setMermaidDraft] = useState<(MermaidDraft & { near?: string }) | null>(null);
+  const [sharing, setSharing] = useState(false);
   const dragging = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const focusedInitial = useRef(false);
@@ -190,9 +196,9 @@ function Flow({ canvas, initialFocus }: Props) {
   const onNodeDoubleClick = useCallback((_event: unknown, node: Node) => {
     const detail = doc.cards.find((c) => c.id === node.id)?.detail;
     if (detail && doc.regions.some((r) => r.id === detail)) { focus(detail); return; }
-    if (node.id.startsWith("cd_") && !replaying) setPanel({ kind: "card", id: node.id });
+    if (node.id.startsWith("cd_") && !replaying && !readOnly) setPanel({ kind: "card", id: node.id });
     else focus(node.id);
-  }, [doc.cards, doc.regions, focus, replaying]);
+  }, [doc.cards, doc.regions, focus, readOnly, replaying]);
 
   const detailContext = useMemo(() => {
     const owners = new Map<string, { id: string; title: string }>();
@@ -511,6 +517,7 @@ function Flow({ canvas, initialFocus }: Props) {
     ...walkthroughs.map((w) => ({ id: `walk-delete:${w.id}`, group: "Walkthroughs", label: `Delete walkthrough: ${w.title}`, run: () => void canvas.write([{ type: "deleteWalkthrough", id: w.id }], [w.id]) })),
     { id: "quiz", group: "Learn", label: "Quiz me on the selected region", hint: "labels hidden; click to check", keys: "Q", run: startQuiz },
     { id: "sketch", group: "Actions", label: sketch ? "Clean style" : "Sketch style", hint: "hand-drawn look", run: toggleSketch },
+    { id: "share", group: "Actions", label: "Share read-only link…", hint: "a canvas or one region, no sign-in needed", run: () => setSharing(true) },
     { id: "present", group: "Actions", label: "Present", hint: "regions one by one", keys: "P", run: () => present(0) },
     { id: "export-md", group: "Actions", label: "Export as Markdown", run: () => download("markdown") },
     { id: "export-canvas", group: "Actions", label: "Export as JSON Canvas", hint: "Obsidian .canvas", run: () => download("json-canvas") },
@@ -559,6 +566,8 @@ function Flow({ canvas, initialFocus }: Props) {
         if (key === "End") { event.preventDefault(); present(steps.length - 1); return; }
         if (moves[key] !== undefined) { event.preventDefault(); present(presenting + moves[key]!); return; }
       }
+      // Read-only: zoom (1-3), fit and focus, present, walkthroughs, quiz and help. Nothing that writes or opens an editor.
+      if (readOnly && (mod || !["1", "2", "3", "F", "f", "p", "q", "w", "?", "Escape"].includes(key))) return;
       if (mod && key.toLowerCase() === "k") { event.preventDefault(); setPaletteQuery(""); setPalette((open) => (open ? null : "all")); return; }
       if (mod && event.shiftKey && key.toLowerCase() === "f") { event.preventDefault(); openPalette("global"); return; }
       // Keys typed into a field are text, not shortcuts. (The target is not always an element, e.g. the window.)
@@ -603,11 +612,12 @@ function Flow({ canvas, initialFocus }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canvas, composing, mermaidDraft, deleteSelection, flow, focus, openPalette, palette, present, presenting, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
+  }, [canvas, composing, mermaidDraft, deleteSelection, flow, focus, openPalette, palette, present, presenting, readOnly, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
 
   const connectTitle = connectFrom ? doc.cards.find((c) => c.id === connectFrom)?.title ?? doc.regions.find((r) => r.id === connectFrom)?.title : null;
 
   return (
+    <WidgetUrlContext.Provider value={widgetUrl ?? null}>
     <ZoomLevelContext.Provider value={level}>
       <LinkContext.Provider value={linkActions}>
       <LoopContext.Provider value={badges}>
@@ -621,7 +631,7 @@ function Flow({ canvas, initialFocus }: Props) {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
-          nodesDraggable={!replaying}
+          nodesDraggable={!replaying && !readOnly}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={onNodeClick}
@@ -632,8 +642,8 @@ function Flow({ canvas, initialFocus }: Props) {
           minZoom={0.05}
           maxZoom={2}
           onlyRenderVisibleElements
-          nodesConnectable={!replaying}
-          onConnect={onConnect}
+          nodesConnectable={!replaying && !readOnly}
+          {...(readOnly ? {} : { onConnect })}
           connectionMode={ConnectionMode.Loose}
           connectionLineType={ConnectionLineType.SmoothStep}
           connectionRadius={28}
@@ -722,6 +732,7 @@ function Flow({ canvas, initialFocus }: Props) {
           onOpenCanvas={(id, card) => navigate(`/c/${id}${card ? `?focus=${card}` : ""}`)} />
       )}
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+      {sharing && !readOnly && <ShareDialog doc={doc} regionId={(() => { const r = selectedRegion(); return r ? (r.parentId ?? r.id) : null; })()} onClose={() => setSharing(false)} />}
       {mermaidDraft && <MermaidDialog initial={mermaidDraft} onClose={() => setMermaidDraft(null)} onSubmit={(draft) => void drawMermaid({ ...draft, ...(mermaidDraft.near ? { near: mermaidDraft.near } : {}) })} />}
       </DetailContext.Provider>
       </WalkthroughContext.Provider>
@@ -729,6 +740,7 @@ function Flow({ canvas, initialFocus }: Props) {
       </LoopContext.Provider>
       </LinkContext.Provider>
     </ZoomLevelContext.Provider>
+    </WidgetUrlContext.Provider>
   );
 }
 

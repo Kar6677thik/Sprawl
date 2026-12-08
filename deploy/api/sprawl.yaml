@@ -69,6 +69,7 @@ spec:
           ports:
             - { name: ui, containerPort: 8080 }
             - { name: device, containerPort: 8081 }
+            - { name: share, containerPort: 8082 }
           env:
             - { name: ASPNETCORE_ENVIRONMENT, value: Production }
             # tailscale serve, the MCP (by ClusterIP) and kubelet probes all present different Host headers. The app
@@ -79,6 +80,9 @@ spec:
             - { name: Api__DatabasePath, value: /data/sprawl.db }
             # tailscale serve runs on the node and reaches the pod from its cni0 address.
             - { name: Api__TrustedProxies__0, value: "10.42.0.1" }
+            # Read-only share links: the public host cloudflared routes to :8082 (set once Orbit has the hostname; until then
+            # links are made on PublicOrigin and open only on the tailnet).
+            # - { name: Api__ShareOrigin, value: "https://<share host>" }
             # Nightly verified copies (02:00 UTC, newest 14 kept); the sprawl-backup CronJob ships them off the node.
             - { name: Api__Backup__Directory, value: /data/backups }
             - { name: Auth__CredentialFile, value: /run/sprawl/owner/verifier }
@@ -116,6 +120,7 @@ spec:
 # Identity; re-check before applying: kubectl get svc -A -o wide | grep '10.43.0.10'
 #   :8080 ui      tailscale serve svc:sprawl → https://sprawl.tailf67d61.ts.net (owner cookie only)
 #   :8081 device  the Sprawl MCP pod only (device token only)
+#   :8082 share   cloudflared on the node → the public share host (read-only share links; GET of /s/*, /assets/*, /api/v1/shared/* only)
 apiVersion: v1
 kind: Service
 metadata:
@@ -128,6 +133,7 @@ spec:
   ports:
     - { name: ui, port: 8080, targetPort: ui }
     - { name: device, port: 8081, targetPort: device }
+    - { name: share, port: 8082, targetPort: share }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -154,6 +160,8 @@ spec:
         - ipBlock: { cidr: 10.42.0.1/32 }
       ports:
         - { protocol: TCP, port: 8080 }
+        # cloudflared also runs on the node: the public share route.
+        - { protocol: TCP, port: 8082 }
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: app-sprawl-mcp } }
       ports:
