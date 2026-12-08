@@ -56,7 +56,8 @@ public static class Shares
             var (document, shareId) = await shares.Open(token, ct) ?? throw Closed();
             var etag = $"\"p{document.Version}\"";
             context.Response.Headers.ETag = etag;
-            context.Response.Headers.CacheControl = "public, no-cache";
+            // private: a shared cache (or Cloudflare's browser TTL) must not stretch it past a revocation. Asking again is cheap (see Rendered).
+            context.Response.Headers.CacheControl = "private, no-cache";
             if (context.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.File(Rendered(shareId, document), "image/png");
         });

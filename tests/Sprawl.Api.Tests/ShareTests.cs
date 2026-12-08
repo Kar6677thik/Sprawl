@@ -305,6 +305,7 @@ public sealed class ShareTests : IDisposable
         var image = await reader.GetAsync($"/api/v1/shared/{token}/preview.png");
         Assert.Equal(HttpStatusCode.OK, image.StatusCode);
         Assert.Equal("image/png", image.Content.Headers.ContentType!.MediaType);
+        Assert.True(image.Headers.CacheControl is { Private: true, NoCache: true }); // no shared cache may outlive a revocation
         var png = await image.Content.ReadAsByteArrayAsync();
         Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], png[..4]);
         Assert.Equal(1200, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
