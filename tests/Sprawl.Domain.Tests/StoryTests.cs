@@ -1,0 +1,76 @@
+using Sprawl.Contracts;
+using Sprawl.Domain;
+using static Sprawl.Domain.Tests.Sandbox;
+
+namespace Sprawl.Domain.Tests;
+
+/// <summary>Walkthroughs as stories: typed steps, reveals, presenter notes, gotos, chapters and a summary.</summary>
+public sealed class StoryTests
+{
+    private const string Flow = "flowchart LR\n  web[Browser] --> api[API]\n  api --> db[(Database)]\n  api --> cache[(Cache)]";
+
+    [Fact]
+    public void Typed_steps_resolve_reveals_and_gotos_and_chapters_open_the_tour()
+    {
+        var canvas = new Sandbox();
+        var drawn = canvas.Run(Mcp, new AddDiagramIntent("Reads", Flow, "d"),
+            new AddWalkthroughIntent("d", "Cache miss", [new WalkthroughStep("The API asks the database.", ["d:api", "d:db"], Kind: "Message")], Ref: "miss"));
+        var miss = drawn.Refs["miss"];
+
+        canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Grand tour",
+        [
+            new WalkthroughStep("Meet the parts.", ["Browser", "API"], Kind: "intro", Camera: "OVERVIEW"),
+            new WalkthroughStep("A request arrives.", ["Browser", "API"], Kind: "message", Notes: "Pause here for questions."),
+            new WalkthroughStep("A cache appears.", ["Cache"], Reveal: ["Cache"]),
+            new WalkthroughStep("On a miss…", Goto: "cache miss"),
+            new WalkthroughStep("That is the read path.", Kind: "conclusion"),
+        ], Summary: "  How a read travels from the browser to the database.  ", Chapters: [new("The miss", 3), new("Arrivals", 1)]));
+
+        var tour = canvas.State.Walkthroughs.Values.Single(w => w.Title == "Grand tour");
+        Assert.Equal("How a read travels from the browser to the database.", tour.Summary);
+        // Sorted by step, and the steps before the first chapter become an introduction.
+        Assert.Equal([new WalkthroughChapter("Introduction", 0), new("Arrivals", 1), new("The miss", 3)], tour.Chapters);
+        Assert.Equal(StepKinds.Intro, tour.Steps[0].Kind);
+        Assert.Equal(StepCameras.Overview, tour.Steps[0].Camera);
+        Assert.Equal("Pause here for questions.", tour.Steps[1].Notes);
+        Assert.Equal([canvas.Card("Cache").Id], tour.Steps[2].Reveal);
+        Assert.Equal(StepKinds.Goto, tour.Steps[3].Kind);
+        Assert.Equal(miss, tour.Steps[3].Goto);
+
+        var outline = OutlineRenderer.Render(canvas.State, 1, new OutlineOptions(OutlineDepths.Full));
+        Assert.Contains("chapters: 1 Introduction | 2 Arrivals | 4 The miss): How a read travels", outline);
+        Assert.Contains("(goto) On a miss… goto " + miss, outline);
+    }
+
+    [Fact]
+    public void Bad_kinds_cameras_gotos_and_chapters_fail_the_batch()
+    {
+        var canvas = new Sandbox();
+        canvas.Run(Mcp, new AddDiagramIntent("Reads", Flow, "d"));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x", Kind: "teleport")])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x", Camera: "spin")])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x", Kind: "goto")])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x", Goto: "Nowhere")])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x", Reveal: ["Kafka"])])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x")], Chapters: [new("Late", 4)])));
+        Assert.Throws<SprawlException>(() => canvas.Run(Mcp, new AddWalkthroughIntent("Reads", "Bad", [new("x"), new("y")], Chapters: [new("A", 1), new("B", 1)])));
+        Assert.Empty(canvas.State.Walkthroughs);
+    }
+
+    [Fact]
+    public void A_share_never_carries_presenter_notes_and_drops_tours_that_reveal_hidden_items()
+    {
+        var canvas = new Sandbox();
+        canvas.Run(Mcp, new AddDiagramIntent("Reads", Flow, "d"), new AddRegionIntent("Private", "p"), new AddCardIntent("idea", "Secret plan", Region: "p"));
+        var secret = canvas.Card("Secret plan").Id;
+        canvas.Run(Mcp,
+            new AddWalkthroughIntent("Reads", "Open", [new WalkthroughStep("Hello.", ["API"], Notes: "Owner only")]),
+            new AddWalkthroughIntent("Reads", "Leaky", [new WalkthroughStep("Hello.", ["API"], Reveal: [secret])]));
+
+        var shared = ShareView.Filter(canvas.State, canvas.Region("Reads").Id);
+        var open = Assert.Single(shared.Walkthroughs.Values);
+        Assert.Equal("Open", open.Title);
+        Assert.Null(open.Steps[0].Notes);
+        Assert.Equal("Owner only", canvas.State.Walkthroughs.Values.Single(w => w.Title == "Open").Steps[0].Notes);
+    }
+}

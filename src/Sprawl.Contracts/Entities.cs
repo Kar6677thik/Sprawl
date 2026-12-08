@@ -96,18 +96,37 @@ public sealed record StepMark(string Target, string State, string? Note = null);
 /// One step of a walkthrough: what to say, which cards, regions or connections to light up while saying it, and which
 /// of them to mark (down, slow, hot, added, removed, changed): a scenario told step by step over the same diagram.
 /// </summary>
-public sealed record WalkthroughStep(string Text, IReadOnlyList<string>? Highlight = null, IReadOnlyList<StepMark>? Marks = null)
+/// <param name="Kind">What the step is (<see cref="StepKinds"/>): a message sends a packet along its connections, alternate and
+/// parallel light their paths together, goto hands over to another walkthrough and comes back. Null is a plain step.</param>
+/// <param name="Reveal">Items that appear at this step: hidden in the walkthrough until then, so a diagram can be built up from empty.</param>
+/// <param name="Notes">Presenter-only notes, shown in the presenter window and never to an audience.</param>
+/// <param name="Camera">How the view moves (<see cref="StepCameras"/>): fit (default) frames the lit items, hold keeps the view, overview shows the whole walkthrough.</param>
+/// <param name="Goto">For a goto step: the walkthrough (id) it plays before returning.</param>
+public sealed record WalkthroughStep(
+    string Text,
+    IReadOnlyList<string>? Highlight = null,
+    IReadOnlyList<StepMark>? Marks = null,
+    string? Kind = null,
+    IReadOnlyList<string>? Reveal = null,
+    string? Notes = null,
+    string? Camera = null,
+    string? Goto = null)
 {
     public bool Equals(WalkthroughStep? other) =>
         other is not null && Text == other.Text && (Highlight ?? []).SequenceEqual(other.Highlight ?? [], StringComparer.Ordinal)
-        && (Marks ?? []).SequenceEqual(other.Marks ?? []);
+        && (Marks ?? []).SequenceEqual(other.Marks ?? []) && Kind == other.Kind && (Reveal ?? []).SequenceEqual(other.Reveal ?? [], StringComparer.Ordinal)
+        && Notes == other.Notes && Camera == other.Camera && Goto == other.Goto;
 
-    public override int GetHashCode() => HashCode.Combine(Text, Highlight?.Count ?? 0);
+    public override int GetHashCode() => HashCode.Combine(Text, Highlight?.Count ?? 0, Kind);
 }
+
+/// <summary>A named part of a long walkthrough, starting at a step (0-based): the chapter menu and "Chapter 2 · 3 / 6".</summary>
+public sealed record WalkthroughChapter(string Title, int Step);
 
 /// <summary>
 /// A guided tour of a region: ordered steps of explanation, each highlighting what it talks about while the rest fades.
 /// How a diagram becomes an explanation (Ilograph's walkthroughs, IcePanel's flows, Structurizr's dynamic views).
+/// A long tour is split into chapters; its summary is the one sentence a share link's intro shows.
 /// </summary>
 public sealed record Walkthrough(
     string Id,
@@ -116,11 +135,14 @@ public sealed record Walkthrough(
     IReadOnlyList<WalkthroughStep> Steps,
     string CreatedBy,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt) : IEntity
+    DateTimeOffset UpdatedAt,
+    string? Summary = null,
+    IReadOnlyList<WalkthroughChapter>? Chapters = null) : IEntity
 {
     public bool Equals(Walkthrough? other) =>
         other is not null && Id == other.Id && RegionId == other.RegionId && Title == other.Title && Steps.SequenceEqual(other.Steps)
-        && CreatedBy == other.CreatedBy && CreatedAt == other.CreatedAt && UpdatedAt == other.UpdatedAt;
+        && CreatedBy == other.CreatedBy && CreatedAt == other.CreatedAt && UpdatedAt == other.UpdatedAt
+        && Summary == other.Summary && (Chapters ?? []).SequenceEqual(other.Chapters ?? []);
 
     public override int GetHashCode() => HashCode.Combine(Id, RegionId, Title, Steps.Count);
 }

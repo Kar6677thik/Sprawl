@@ -191,7 +191,18 @@ public sealed record StepInput(
     [property: Description("What to say at this step: one idea, 1-3 sentences of markdown (at most 2000 characters). Say what happens and why, not what is on screen.")] string Text,
     [property: Description("What to light up while saying it (everything else fades): card titles, sub-region titles, ids (cd_…, rg_…, cx_…), or, in `add_diagram`, the Mermaid node ids. Connections between two lit items light up and animate by themselves.")] IReadOnlyList<string>? Highlight = null,
     [property: Description("Optional scenario marks for this step: restyle items to show a state of the system without copying the diagram, e.g. the broker down, " +
-        "the database hot, a new cache added. Marked items are lit too. Name them as in highlight.")] IReadOnlyList<MarkInput>? Marks = null);
+        "the database hot, a new cache added. Marked items are lit too. Name them as in highlight.")] IReadOnlyList<MarkInput>? Marks = null,
+    [property: Description("Optional step type, which changes how it plays: intro (names the parts), message (a packet travels each lit connection, in flow order), " +
+        "process (work inside one component), alternate (one of several paths), parallel (several at once: their connections light together), goto (plays another " +
+        "walkthrough, then returns; set goto), note (an aside: the view holds), conclusion (the whole path, numbered).")] string? Kind = null,
+    [property: Description("Optional items that appear at this step and stay hidden before it, so a diagram is built up from empty (Structurizr-style). Name them as in highlight.")] IReadOnlyList<string>? Reveal = null,
+    [property: Description("Optional presenter notes: what to say aloud, shown only in the presenter window, never to an audience or a share link.")] string? Notes = null,
+    [property: Description("Optional camera: fit (default, frames the lit items), hold (keep the view still), overview (everything the walkthrough touches).")] string? Camera = null,
+    [property: Description("For kind goto: the walkthrough to play (title or wt_ id); it must already exist on the canvas.")] string? Goto = null);
+
+public sealed record ChapterInput(
+    [property: Description("The chapter's title, e.g. \"The write path\".")] string Title,
+    [property: Description("The step it starts at, counting from 1.")] int Step);
 
 public sealed record MarkInput(
     [property: Description("The item to mark: a title, an id, or in `add_diagram` a Mermaid node id.")] string Target,
@@ -250,6 +261,17 @@ internal static class Map
     };
     public static string? Line(LineStyle? line) => line?.ToString().ToLowerInvariant();
     public static string? Ends(Arrowheads? ends) => ends?.ToString().ToLowerInvariant();
+    /// <summary>A step as the engine takes it, with every item name passed through <paramref name="name"/> (Mermaid node ids become refs).</summary>
+    public static WalkthroughStep Step(StepInput s, Func<string, string>? name = null)
+    {
+        var n = name ?? (x => x);
+        return new(s.Text, [.. (s.Highlight ?? []).Select(n)], s.Marks is { Count: > 0 } marks ? [.. marks.Select(m => Mark(m, n))] : null,
+            s.Kind, s.Reveal is { Count: > 0 } reveal ? [.. reveal.Select(n)] : null, s.Notes, s.Camera, s.Goto);
+    }
+
+    public static IReadOnlyList<WalkthroughChapter>? Chapters(IReadOnlyList<ChapterInput>? chapters) =>
+        chapters is { Count: > 0 } ? [.. chapters.Select(c => new WalkthroughChapter(c.Title, c.Step - 1))] : null;
+
     public static StepMark Mark(MarkInput mark, Func<string, string>? name = null) =>
         new((name ?? (n => n))(mark.Target), mark.State.ToString().ToLowerInvariant(), mark.Note);
 

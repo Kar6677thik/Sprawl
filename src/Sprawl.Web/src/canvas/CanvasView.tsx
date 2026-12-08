@@ -24,8 +24,12 @@ import { LinkContext, type LinkActions } from "./parts";
 import { LinkIndex, mayBeExternal } from "./semantics";
 import { warmTidy } from "./tidy";
 import { WidgetUrlContext, DetailContext, LoopContext, MarkContext, nodeTypes, WalkthroughContext, ZoomLevelContext } from "./nodes";
-import { WalkthroughPlayer } from "./WalkthroughPlayer";
+import { Player, type Box } from "./Player";
 import { litFor, marksOf, walkthroughsOf } from "./walkthrough";
+import { arrivingAt, cameraMs, cuesFor, dwellMs, expressive, hiddenAt, playSteps, recapNumbers, stepFromUrl, touchedBy, withStep, type PlayStep } from "./story";
+import type { Cue } from "./edges";
+import { useMotion } from "./motion";
+import { diagramRoutes, RouteContext } from "./routing";
 import { Shortcuts } from "./Shortcuts";
 import type { CanvasController } from "./useCanvas";
 import { LEVEL_ZOOM, levelFor, type ZoomLevel } from "./zoom";
@@ -80,7 +84,11 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [presenting, setPresenting] = useState<number | null>(null);
-  const [walking, setWalking] = useState<{ id: string; step: number } | null>(null);
+  /** The walkthrough playing, its step (in play order) and, after a goto, where to return. */
+  const [walking, setWalking] = useState<{ id: string; step: number; back: { id: string; step: number }[] } | null>(null);
+  const [wandered, setWandered] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [motion, setMotion] = useMotion();
   const [quiz, setQuiz] = useState<{ regionId: string; revealed: ReadonlySet<string> } | null>(null);
   const [sketch, setSketch] = useState(() => localStorage.getItem("sprawl.sketch") === "1");
   const [ink, setInk] = useState<{ tint: InkTint; width: number } | null>(null);
@@ -105,6 +113,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
   const members = useMemo(() => diagramMembers(doc), [doc]);
   const looped = useMemo(() => loopMembers(doc), [doc]);
   const badges = useMemo(() => loopBadges(doc), [doc]);
+  const routes = useMemo(() => diagramRoutes(doc), [doc]);
   const edges = useMemo(() => [...toEdges(doc.connections, level, members, looped), ...toLinkEdges(textLinks, doc.connections, level)], [doc.connections, level, looped, members, textLinks]);
 
   /** Dragging from one node's port to another connects them: an arrow inside a diagram, a plain relation elsewhere. */
@@ -291,9 +300,18 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
   const walkthroughs = useMemo(() => walkthroughsOf(doc), [doc]);
   const walkRegions = useMemo(() => new Set(walkthroughs.map((w) => w.regionId)), [walkthroughs]);
   const active = walking ? walkthroughs.find((w) => w.id === walking.id) ?? null : null;
-  const step = active && walking ? active.steps[walking.step] : undefined;
+  const play = useMemo(() => (active ? playSteps(doc, active) : []), [active, doc]);
+  const step: PlayStep | undefined = walking ? play[walking.step] : undefined;
   const marks = useMemo(() => marksOf(step?.marks), [step]);
-  const lit = useMemo(() => step ? litFor(doc, [...(step.highlight ?? []), ...marks.keys()]) : null, [doc, marks, step]);
+  const lit = useMemo(() => step ? litFor(doc, [...step.highlight, ...marks.keys()]) : null, [doc, marks, step]);
+  // Two tiers of fading (IcePanel): what the tour touches but this step does not stays half-present; the rest recedes.
+  const near = useMemo(() => (active ? litFor(doc, touchedBy(active)) : null), [active, doc]);
+  const hidden = useMemo(() => (walking && step ? hiddenAt(doc, play, walking.step) : null), [doc, play, step, walking]);
+  const arriving = useMemo(() => (walking && step ? arrivingAt(doc, play, walking.step) : null), [doc, play, step, walking]);
+  const numbers = useMemo(() => (step?.kind === "conclusion" ? recapNumbers(doc, play) : undefined), [doc, play, step]);
+  const cues = useMemo(() => (step && lit && walking ? cuesFor(doc, step, lit.edges, walking.step, numbers) : null), [doc, lit, numbers, step, walking]);
+  const [cueRound, setCueRound] = useState(0);
+  const cueKey = walking ? `${walking.id}:${walking.step}:${cueRound}` : "";
   const quizzed = useMemo(() => {
     if (!quiz) return null;
     const inside = new Set([quiz.regionId, ...doc.regions.filter((r) => r.parentId === quiz.regionId).map((r) => r.id)]);
@@ -303,10 +321,11 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
     ? { ...node, className: `${node.className ?? ""} ${quiz.revealed.has(node.id) ? "is-revealed" : "is-hidden"}` } : node), [nodes, quiz, quizzed]);
   const shownNodes = useMemo(() => !lit ? quizNodes : quizNodes.map((node) => {
     const mark = marks.get(node.id);
-    const marked = mark ? ` mark-${mark.state}` : "";
-    if (node.type === "region") return lit.nodes.has(node.id) ? { ...node, className: `${node.className ?? ""} is-lit${marked}` } : node;
-    return { ...node, className: `${node.className ?? ""} ${lit.nodes.has(node.id) ? "is-lit" : "is-dim"}${marked}` };
-  }), [lit, marks, quizNodes]);
+    const extra = `${mark ? ` mark-${mark.state}` : ""}${hidden?.has(node.id) ? " is-unrevealed" : ""}${arriving?.has(node.id) ? " is-arriving" : ""}`;
+    if (node.type === "region") return lit.nodes.has(node.id) || extra ? { ...node, className: `${node.className ?? ""}${lit.nodes.has(node.id) ? " is-lit" : ""}${extra}` } : node;
+    const tier = lit.nodes.has(node.id) ? "is-lit" : near?.nodes.has(node.id) ? "is-near" : "is-dim";
+    return { ...node, className: `${node.className ?? ""} ${tier}${extra}` };
+  }), [arriving, hidden, lit, marks, near, quizNodes]);
   // Connections between two different top-level regions run across everything in between, so they stay faint until a card or
   // region at either end is selected.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -334,11 +353,23 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
   }, [doc.cards, doc.regions, edges, picked]);
   const quizEdges = useMemo(() => !quizzed ? crossEdges : crossEdges.map((edge) => quizzed.has(edge.source) && quizzed.has(edge.target)
     ? { ...edge, className: `${edge.className ?? ""} is-quiz` } : edge), [crossEdges, quizzed]);
+  // Lit connections carry a cue: colour that travels once in flow order (and a packet on message steps), then holds.
+  // No marching dashes: continuous motion draws the eye without teaching, and costs frames on big canvases.
   const shownEdges = useMemo(() => !lit ? quizEdges : quizEdges.map((edge) => {
+    if (hidden?.has(edge.id) || hidden?.has(edge.source) || hidden?.has(edge.target)) return { ...edge, className: `${edge.className ?? ""} is-unrevealed` };
     const mark = marks.get(edge.id);
-    if (mark) return { ...edge, animated: mark.state !== "down" && mark.state !== "removed", className: `${edge.className ?? ""} is-lit mark-${mark.state}`, ...(mark.note ? { label: mark.note } : {}) };
-    return lit.edges.has(edge.id) ? { ...edge, animated: true, className: `${edge.className ?? ""} is-lit` } : { ...edge, className: `${edge.className ?? ""} is-dim` };
-  }), [lit, marks, quizEdges]);
+    if (!mark && !lit.edges.has(edge.id)) return { ...edge, className: `${edge.className ?? ""} ${near?.edges.has(edge.id) ? "is-near" : "is-dim"}` };
+    const cue = cues?.get(edge.id);
+    const text = mark?.note ?? (typeof edge.label === "string" ? edge.label : undefined);
+    const label = cue?.number !== undefined ? (text ? `${cue.number} · ${text}` : `${cue.number}`) : text;
+    const data: Cue = { key: cueKey, delay: cue?.delay ?? 0, packet: !!cue?.packet && (!mark || mark.state === "hot" || mark.state === "slow"), motion };
+    return {
+      ...edge,
+      ...(label ? { label } : {}),
+      className: `${edge.className ?? ""} is-lit${mark ? ` mark-${mark.state}` : ""}${cue?.number !== undefined ? " is-numbered" : ""}`,
+      data: { ...edge.data, cue: data },
+    };
+  }), [cueKey, cues, hidden, lit, marks, motion, near, quizEdges]);
 
   const toggleSketch = useCallback(() => setSketch((on) => { localStorage.setItem("sprawl.sketch", on ? "0" : "1"); return !on; }), []);
 
@@ -349,33 +380,125 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
     setConnectFrom(null);
   }, [canvas, connectFrom, quiz, quizzed, replaying]);
 
-  /** Frame what the step lights up (or the whole region when it lights nothing). */
-  const frameStep = useCallback((walkthroughId: string, step: number) => {
-    const w = walkthroughs.find((x) => x.id === walkthroughId);
-    if (!w) return;
-    const named = [...(w.steps[step]?.highlight ?? []), ...(w.steps[step]?.marks ?? []).map((m) => m.target)];
-    const ids = [...litFor(doc, named).nodes].filter((id) => !id.startsWith("rg_") || named.includes(id));
-    const rects = (ids.length > 0 ? ids : [w.regionId]).map((id) => absolute(doc, id)).filter((r): r is NonNullable<typeof r> => !!r);
-    if (rects.length === 0) return;
+  /** The union of some items' rectangles, in canvas coordinates. */
+  const boundsOf = useCallback((ids: Iterable<string>): Box | null => {
+    const rects = [...ids].map((id) => absolute(doc, id)).filter((r): r is NonNullable<typeof r> => !!r);
+    if (rects.length === 0) return null;
     const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
-    const right = Math.max(...rects.map((r) => r.x + r.w)), bottom = Math.max(...rects.map((r) => r.y + r.h));
-    // Fit the step with room around it and above the caption card, never closer than a comfortable reading zoom.
-    const pane = document.querySelector<HTMLElement>(".flow .react-flow");
-    const viewW = pane?.clientWidth ?? window.innerWidth, viewH = (pane?.clientHeight ?? window.innerHeight) - 220;
-    const zoom = Math.max(0.2, Math.min(1, viewW / (right - x + 240), viewH / (bottom - y + 160)));
-    void flow.setCenter((x + right) / 2, (y + bottom) / 2 + 110 / zoom, { zoom, duration: 550 });
-  }, [doc, flow, walkthroughs]);
+    return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+  }, [doc]);
 
-  const walk = useCallback((id: string | null, step = 0) => {
-    if (!id) { setWalking(null); return; }
+  /** What a step is about, for the camera and the caption: its lit items (a region only when named), else the whole region. */
+  const boxFor = useCallback((w: { regionId: string }, s: PlayStep | undefined): Box | null => {
+    if (!s) return null;
+    const named = [...s.highlight, ...s.marks.map((m) => m.target), ...s.reveal];
+    const ids = [...litFor(doc, named).nodes].filter((id) => !id.startsWith("rg_") || named.includes(id));
+    return boundsOf(ids.length > 0 ? ids : [w.regionId]);
+  }, [boundsOf, doc]);
+  const stepBox = useMemo(() => (active ? boxFor(active, step) : null), [active, boxFor, step]);
+
+  /**
+   * Move the camera to a box, leaving room for the caption beside it (wide screens) or below it (narrow ones). The move's
+   * length scales with the distance; a long jump pulls back first to show where it is going (Prezi's overview rule).
+   * Without motion it cuts.
+   */
+  const cameraGen = useRef(0);
+  const glide = useCallback(async (box: Box) => {
+    const gen = ++cameraGen.current;
+    const pane = document.querySelector<HTMLElement>(".flow .react-flow");
+    const W = pane?.clientWidth ?? window.innerWidth, H = pane?.clientHeight ?? window.innerHeight;
+    const side = W >= 1000 ? 396 : 0;
+    const availW = W - side, availH = H - (side ? 72 : 250);
+    const zoom = Math.max(0.12, Math.min(1.1, availW / (box.w + 160), availH / (box.h + 120)));
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    const target = { zoom, x: availW / 2 - cx * zoom, y: availH / 2 - cy * zoom + (side ? 0 : 8) };
+    if (!motion) { await flow.setViewport(target); return; }
+    const now = flow.getViewport();
+    const from = { x: (W / 2 - now.x) / now.zoom, y: (H / 2 - now.y) / now.zoom };
+    const distance = Math.hypot(from.x - cx, from.y - cy) * now.zoom;
+    const diagonal = Math.hypot(W, H);
+    if (distance > diagonal * 1.4) {
+      const viewW = W / now.zoom, viewH = H / now.zoom;
+      const ux = Math.min(from.x - viewW / 2, box.x), uy = Math.min(from.y - viewH / 2, box.y);
+      const uw = Math.max(from.x + viewW / 2, box.x + box.w) - ux, uh = Math.max(from.y + viewH / 2, box.y + box.h) - uy;
+      const z = Math.max(0.04, Math.min(W / (uw + 200), H / (uh + 200)));
+      await flow.setViewport({ zoom: z, x: W / 2 - (ux + uw / 2) * z, y: H / 2 - (uy + uh / 2) * z }, { duration: 440, ease: expressive });
+      if (gen !== cameraGen.current) return;
+      await flow.setViewport(target, { duration: 560, ease: expressive });
+      return;
+    }
+    await flow.setViewport(target, { duration: cameraMs(distance, diagonal), ease: expressive });
+  }, [flow, motion]);
+
+  const frameStep = useCallback((w: { regionId: string; id: string }, s: PlayStep | undefined, steps: PlayStep[]) => {
+    if (!s || s.camera === "hold") return;
+    const box = s.camera === "overview"
+      ? boundsOf(steps.flatMap((x) => [...x.highlight, ...x.marks.map((m) => m.target), ...x.reveal]).filter((id) => !id.startsWith("cx_"))) ?? boundsOf([w.regionId])
+      : boxFor(w, s);
+    if (box) void glide(box);
+  }, [boundsOf, boxFor, glide]);
+
+  const walk = useCallback((id: string | null, index = 0, back?: { id: string; step: number }[]) => {
+    if (!id) { setWalking(null); setPlaying(false); setWandered(false); return; }
     const w = walkthroughs.find((x) => x.id === id);
     if (!w || w.steps.length === 0) return;
-    const clamped = Math.max(0, Math.min(step, w.steps.length - 1));
+    const steps = playSteps(doc, w);
+    const clamped = Math.max(0, Math.min(index, steps.length - 1));
     setPanel(null);
     setPresenting(null);
-    setWalking({ id, step: clamped });
-    frameStep(id, clamped);
-  }, [frameStep, walkthroughs]);
+    setWandered(false);
+    setWalking((previous) => ({ id, step: clamped, back: back ?? (previous?.id === id ? previous.back : []) }));
+    frameStep(w, steps[clamped], steps);
+  }, [doc, frameStep, walkthroughs]);
+
+  /** Next: a goto step plays its walkthrough first; the end of a goto returns to the step after it; the very end finishes. */
+  const next = useCallback(() => {
+    if (!walking || !active) return;
+    const current = play[walking.step];
+    if (current?.kind === "goto" && current.goto && walkthroughs.some((w) => w.id === current.goto)) {
+      walk(current.goto, 0, [...walking.back, { id: active.id, step: walking.step }]);
+      return;
+    }
+    if (walking.step + 1 < play.length) { walk(active.id, walking.step + 1); return; }
+    for (let i = walking.back.length - 1; i >= 0; i--) {
+      const ret = walking.back[i]!;
+      const parent = walkthroughs.find((w) => w.id === ret.id);
+      if (parent && ret.step + 1 < playSteps(doc, parent).length) { walk(ret.id, ret.step + 1, walking.back.slice(0, i)); return; }
+    }
+    walk(null);
+  }, [active, doc, play, walk, walking, walkthroughs]);
+
+  const resume = useCallback(() => {
+    if (!active || !walking) return;
+    setWandered(false);
+    setCueRound((n) => n + 1);
+    frameStep(active, play[walking.step], play);
+  }, [active, frameStep, play, walking]);
+
+  // Autoplay: rest on each step long enough to read it (plus the camera and the cue), then go on; stop at the end.
+  useEffect(() => {
+    if (!playing || !walking || !step) return;
+    const cueTime = cues && cues.size > 0 ? Math.max(...[...cues.values()].map((c) => c.delay)) + 900 : 0;
+    const atEnd = walking.step === play.length - 1 && walking.back.length === 0;
+    const timer = window.setTimeout(() => (atEnd ? setPlaying(false) : next()), dwellMs(step.text) + (motion ? 650 + cueTime : 0));
+    return () => window.clearTimeout(timer);
+  }, [cues, motion, next, play.length, playing, step, walking]);
+
+  // Every step has an address: ?w=<walkthrough>&s=<step>. Opening one starts there; a missing step starts at the beginning.
+  const startedFromUrl = useRef(false);
+  const everWalked = useRef(false);
+  useEffect(() => {
+    if (startedFromUrl.current || walkthroughs.length === 0) return;
+    startedFromUrl.current = true;
+    const at = stepFromUrl(window.location.search);
+    if (at && walkthroughs.some((w) => w.id === at.walkthrough)) window.setTimeout(() => walk(at.walkthrough, at.step), 120);
+  }, [walk, walkthroughs]);
+  useEffect(() => {
+    if (walking) everWalked.current = true;
+    if (!everWalked.current) return;
+    const search = withStep(window.location.search, walking ? { walkthrough: walking.id, step: walking.step } : null);
+    if (search !== window.location.search) window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}${window.location.hash}`);
+  }, [walking]);
 
   const playRegion = useCallback((regionId: string) => {
     const first = walkthroughs.find((w) => w.regionId === regionId);
@@ -563,17 +686,14 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
       if (replaying) return; // Replay owns the keyboard; nothing may edit a past state.
       if (sharing) return; // The Share dialog is modal: Delete or Ctrl+Z there must never reach the canvas behind it.
       if (quiz && !mod && key === "Escape") { event.preventDefault(); setQuiz(null); return; }
-      if (walking && active && !mod) {
-        const moves: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 };
+      if (walking && active && !mod && !(event.target instanceof Element && event.target.closest("input, textarea, select"))) {
+        const forward = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"], backward = ["ArrowLeft", "ArrowUp", "PageUp"];
         if (key === "Escape") { event.preventDefault(); walk(null); return; }
-        if (key === "Home") { event.preventDefault(); walk(active.id, 0); return; }
-        if (key === "End") { event.preventDefault(); walk(active.id, active.steps.length - 1); return; }
-        if (moves[key] !== undefined) {
-          event.preventDefault();
-          const next = walking.step + moves[key]!;
-          if (next >= active.steps.length) walk(null); else walk(active.id, next);
-          return;
-        }
+        if (key === "Home") { event.preventDefault(); setPlaying(false); walk(active.id, 0); return; }
+        if (key === "End") { event.preventDefault(); setPlaying(false); walk(active.id, play.length - 1); return; }
+        if (forward.includes(key)) { event.preventDefault(); setPlaying(false); next(); return; }
+        if (backward.includes(key)) { event.preventDefault(); setPlaying(false); if (walking.step > 0) walk(active.id, walking.step - 1); return; }
+        if (key === "r" && wandered) { event.preventDefault(); resume(); return; }
       }
       if (ink && !mod) {
         // Draw mode: Esc or D leaves, 1-6 pick a colour, [ and ] change the line; Ctrl+Z still undoes a stroke.
@@ -638,19 +758,20 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canvas, composing, mermaidDraft, sharing, deleteSelection, flow, focus, openPalette, palette, present, presenting, readOnly, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
+  }, [canvas, composing, mermaidDraft, sharing, deleteSelection, flow, focus, openPalette, palette, present, presenting, readOnly, replaying, ink, selectedRegion, selection, walking, active, walk, walkthroughs, quiz, next, play.length, resume, wandered, startQuiz, shortcuts, startCard, steps.length, tidySelection]);
 
   const connectTitle = connectFrom ? doc.cards.find((c) => c.id === connectFrom)?.title ?? doc.regions.find((r) => r.id === connectFrom)?.title : null;
 
   return (
     <WidgetUrlContext.Provider value={widgetUrl ?? null}>
+    <RouteContext.Provider value={routes}>
     <ZoomLevelContext.Provider value={level}>
       <LinkContext.Provider value={linkActions}>
       <LoopContext.Provider value={badges}>
       <MarkContext.Provider value={marks}>
       <WalkthroughContext.Provider value={walkContext}>
       <DetailContext.Provider value={detailContext}>
-      <div className={`flow level-${level}${connectFrom ? " is-connecting" : ""}${presenting !== null ? " is-presenting" : ""}${replaying ? " is-replaying" : ""}${ink ? " is-drawing" : ""}${walking ? " is-walking" : ""}${quiz ? " is-quizzing" : ""}${sketch ? " is-sketch" : ""}`} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}>
+      <div className={`flow level-${level}${connectFrom ? " is-connecting" : ""}${presenting !== null ? " is-presenting" : ""}${replaying ? " is-replaying" : ""}${ink ? " is-drawing" : ""}${walking ? " is-walking" : ""}${motion ? "" : " is-still"}${quiz ? " is-quizzing" : ""}${sketch ? " is-sketch" : ""}`} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY }; }}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
@@ -663,7 +784,8 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
           onNodeClick={onNodeClick}
           onSelectionChange={onSelectionChange}
           onNodeDoubleClick={onNodeDoubleClick}
-          onPaneClick={() => setConnectFrom(null)}
+          onPaneClick={() => { setConnectFrom(null); setPlaying(false); }}
+          onMoveStart={(event) => { if (event && walking) { setWandered(true); setPlaying(false); } }}
           fitView
           fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
           minZoom={0.05}
@@ -714,8 +836,15 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
           </div>
         )}
         {active && walking && (
-          <WalkthroughPlayer walkthrough={active} step={walking.step} regionTitle={doc.regions.find((r) => r.id === active.regionId)?.title ?? ""}
-            onStep={(s) => walk(active.id, s)} onExit={() => walk(null)} />
+          <Player walkthrough={active} steps={play} index={walking.step} box={stepBox}
+            onStep={(i) => { setPlaying(false); walk(active.id, i); }} onNext={() => { setPlaying(false); next(); }} onExit={() => walk(null)}
+            playing={playing} onPlay={(on) => { setPlaying(on); if (on && wandered) resume(); }} wandered={wandered} onResume={resume}
+            gotoTitle={step?.goto ? walkthroughs.find((w) => w.id === step.goto)?.title ?? null : null}
+            returnTitle={(() => {
+              const ret = walking.back[walking.back.length - 1];
+              return ret && walking.step === play.length - 1 ? walkthroughs.find((w) => w.id === ret.id)?.title ?? null : null;
+            })()}
+            motion={motion} onMotion={setMotion} />
         )}
         {presenting !== null && steps[presenting] && (
           <div className="presenter" role="status" aria-live="polite">
@@ -767,6 +896,7 @@ function Flow({ canvas, initialFocus, readOnly = false, widgetUrl }: Props) {
       </LoopContext.Provider>
       </LinkContext.Provider>
     </ZoomLevelContext.Provider>
+    </RouteContext.Provider>
     </WidgetUrlContext.Provider>
   );
 }

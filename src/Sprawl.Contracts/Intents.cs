@@ -126,7 +126,8 @@ public sealed record AddSketchIntent(string Path, double X, double Y, int W, int
 /// A walkthrough of a region. Each step's highlight names cards, sub-regions or connections by ref, id or title (titles are
 /// looked up inside the region). With <paramref name="Replace"/>, a walkthrough of the same title in the region is rewritten.
 /// </summary>
-public sealed record AddWalkthroughIntent(string Region, string Title, IReadOnlyList<WalkthroughStep> Steps, string? Ref = null, bool Replace = false) : Intent;
+public sealed record AddWalkthroughIntent(string Region, string Title, IReadOnlyList<WalkthroughStep> Steps, string? Ref = null, bool Replace = false,
+    string? Summary = null, IReadOnlyList<WalkthroughChapter>? Chapters = null) : Intent;
 
 public sealed record DeleteWalkthroughIntent(string Id) : Intent;
 

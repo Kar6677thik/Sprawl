@@ -15,7 +15,7 @@ public static class Rows
     private const string CardColumns = "id, region_id, kind, title, body, url, language, tint, emphasis, size, x, y, w, h, placement, size_source, created_by, updated_by, created_at, updated_at, shape, detail, icon";
     private const string ConnectionColumns = "id, source_id, target_id, kind, label, created_by, created_at, line, ends";
     private const string SketchColumns = "id, region_id, path, tint, stroke, x, y, w, h, created_by, created_at";
-    private const string WalkthroughColumns = "id, region_id, title, steps, created_by, created_at, updated_at";
+    private const string WalkthroughColumns = "id, region_id, title, steps, created_by, created_at, updated_at, summary, chapters";
 
     public static async Task<CanvasRow?> Canvas(SqliteConnection connection, SqliteTransaction? transaction, string id, CancellationToken cancellationToken)
     {
@@ -70,7 +70,9 @@ public static class Rows
             while (await reader.ReadAsync(cancellationToken))
             {
                 var steps = JsonSerializer.Deserialize<List<WalkthroughStep>>(reader.GetString(3), SprawlJson.Options) ?? [];
-                var walkthrough = new Walkthrough(reader.GetString(0), reader.GetString(1), reader.GetString(2), steps, reader.GetString(4), reader.Time(5), reader.Time(6));
+                var chapters = reader.NullableString(8) is { } json ? JsonSerializer.Deserialize<List<WalkthroughChapter>>(json, SprawlJson.Options) : null;
+                var walkthrough = new Walkthrough(reader.GetString(0), reader.GetString(1), reader.GetString(2), steps, reader.GetString(4), reader.Time(5), reader.Time(6),
+                    reader.NullableString(7), chapters);
                 state.Walkthroughs[walkthrough.Id] = walkthrough;
             }
         }
@@ -155,11 +157,12 @@ public static class Rows
                     break;
                 case Walkthrough w:
                     await connection.Exec(transaction,
-                        $"INSERT INTO walkthroughs (canvas_id, {WalkthroughColumns}) VALUES ($canvas, $id, $region, $title, $steps, $by, $created, $updated) " +
+                        $"INSERT INTO walkthroughs (canvas_id, {WalkthroughColumns}) VALUES ($canvas, $id, $region, $title, $steps, $by, $created, $updated, $summary, $chapters) " +
                         "ON CONFLICT(id) DO UPDATE SET region_id = excluded.region_id, title = excluded.title, steps = excluded.steps, created_by = excluded.created_by, " +
-                        "created_at = excluded.created_at, updated_at = excluded.updated_at",
+                        "created_at = excluded.created_at, updated_at = excluded.updated_at, summary = excluded.summary, chapters = excluded.chapters",
                         cancellationToken, ("$canvas", canvasId), ("$id", w.Id), ("$region", w.RegionId), ("$title", w.Title),
-                        ("$steps", JsonSerializer.Serialize(w.Steps, SprawlJson.Options)), ("$by", w.CreatedBy), ("$created", Sql.Iso(w.CreatedAt)), ("$updated", Sql.Iso(w.UpdatedAt)));
+                        ("$steps", JsonSerializer.Serialize(w.Steps, SprawlJson.Options)), ("$by", w.CreatedBy), ("$created", Sql.Iso(w.CreatedAt)), ("$updated", Sql.Iso(w.UpdatedAt)),
+                        ("$summary", w.Summary), ("$chapters", w.Chapters is null ? null : JsonSerializer.Serialize(w.Chapters, SprawlJson.Options)));
                     break;
                 case Sketch k:
                     await connection.Exec(transaction,

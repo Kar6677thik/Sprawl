@@ -31,8 +31,11 @@ public static class ShareView
         // outside the share by id, and its id and mark note must not reach an anonymous reader.
         var visible = ids.Concat(view.Connections.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var walkthrough in state.Walkthroughs.Values.Where(w => keep.Contains(w.RegionId)))
-            if (walkthrough.Steps.All(step => (step.Highlight ?? []).All(visible.Contains) && (step.Marks ?? []).All(m => visible.Contains(m.Target))))
-                view.Walkthroughs[walkthrough.Id] = walkthrough;
+            if (walkthrough.Steps.All(step => (step.Highlight ?? []).All(visible.Contains) && (step.Marks ?? []).All(m => visible.Contains(m.Target))
+                    && (step.Reveal ?? []).All(visible.Contains)))
+                // Presenter notes are the owner's: an audience never sees them. A goto to a walkthrough outside the share is kept
+                // (its step still says what it says) and the viewer simply has nowhere to jump.
+                view.Walkthroughs[walkthrough.Id] = walkthrough with { Steps = [.. walkthrough.Steps.Select(step => step with { Notes = null })] };
         return view;
     }
 }
