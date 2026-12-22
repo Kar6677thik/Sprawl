@@ -6,7 +6,7 @@ public sealed class ApiOptions
 {
     public const string SectionName = "Api";
 
-    /// <summary>The browser origin of the UI, e.g. https://sprawl.tailf67d61.ts.net. Unsafe requests must come from it.</summary>
+    /// <summary>The browser origin of the UI, e.g. https://sprawl.example.ts.net. Unsafe requests must come from it.</summary>
     [Required, Url] public string PublicOrigin { get; set; } = "https://localhost:7543";
     /// <summary>The listening port that accepts only the MCP device token (never cookies). 0 disables device access.</summary>
     [Range(0, 65535)] public int DevicePort { get; set; } = 8081;

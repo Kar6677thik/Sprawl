@@ -4,12 +4,12 @@ Installing, running and recovering Sprawl on Megatron. Written 5 November 2026 f
 
 | Part | Where | Reached at |
 |---|---|---|
-| UI + API (`sprawl`) | Namespace `sprawl`, Service `10.43.0.102`, SQLite on PVC `sprawl-data` | `https://sprawl.tailf67d61.ts.net` (tailnet only, `svc:sprawl`) |
+| UI + API (`sprawl`) | Namespace `sprawl`, Service `10.43.0.102`, SQLite on PVC `sprawl-data` | `https://sprawl.<tailnet>.ts.net` (tailnet only, `svc:sprawl`) |
 | MCP (`sprawl-mcp`) | Orbit catalog app, namespace `app-sprawl-mcp` | `https://canvas-mcp.karthiksurkanti.in/mcp` (Cloudflare tunnel `main`, path-limited) |
 | OAuth | Orbit Identity (already live; orbit-cloud PR #6) | `https://auth.karthiksurkanti.in/` |
 | Backups | API writes verified copies to `/data/backups` nightly; CronJob `sprawl-backup` ships them to restic | Your restic repository |
 
-Megatron conventions (from Orbit): `ssh kar_thik@100.91.115.46`. Every privileged step runs inside **one** `sudo -S sh -c "…"`, because a second `sudo` over non-interactive SSH does not reuse the first one's authentication. Never put a password, token or verifier on a command line; secrets go into files and `--from-file`.
+Megatron conventions (from Orbit): `ssh <user>@<megatron>`; the real values, like `<tailnet>` below, are in the private ops notes. Every privileged step runs inside **one** `sudo -S sh -c "…"`, because a second `sudo` over non-interactive SSH does not reuse the first one's authentication. Never put a password, token or verifier on a command line; secrets go into files and `--from-file`.
 
 ## 0. Before you start
 
@@ -28,7 +28,7 @@ Both images are digest-pinned multi-stage builds, run as the numeric non-root us
 ## 2. Import on Megatron and record the digests
 
 ```powershell
-scp .local\images\sprawl.tar .local\images\sprawl-mcp.tar deploy\import-image.sh kar_thik@100.91.115.46:/tmp/
+scp .local\images\sprawl.tar .local\images\sprawl-mcp.tar deploy\import-image.sh <user>@<megatron>:/tmp/
 ```
 
 ```sh
@@ -51,7 +51,7 @@ dotnet run --project ..\orbit-cloud\tools\Orbit.Credentials -- --totp .local\pro
 Copy them over, create the Secrets from files, and delete the copies:
 
 ```powershell
-scp .local\prod\owner.verifier .local\prod\owner.totp .local\prod\device.token .local\prod\device.sha256 kar_thik@100.91.115.46:/tmp/
+scp .local\prod\owner.verifier .local\prod\owner.totp .local\prod\device.token .local\prod\device.sha256 <user>@<megatron>:/tmp/
 ```
 
 ```sh
@@ -66,7 +66,8 @@ The API holds only the token's SHA-256. The token itself goes only to the MCP (�
 ## 4. The API and UI
 
 ```sh
-$ sed "s/IMAGE_DIGEST/<API_DIGEST>/" deploy/api/sprawl.yaml | kubectl apply -f -
+$ TAILNET=$(tailscale status --json | sed -n 's/^ *"MagicDNSSuffix": "\([^.]*\)\..*/\1/p' | head -n1)
+$ sed "s/IMAGE_DIGEST/<API_DIGEST>/; s/TAILNET_NAME/${TAILNET:?}/" deploy/api/sprawl.yaml | kubectl apply -f -
 $ kubectl -n sprawl rollout status deploy/sprawl --timeout=150s
 ```
 
@@ -85,7 +86,7 @@ The rehearsal showed the limit of that: NetworkPolicy always allows a pod's own 
 
 ## 5. The MCP (Orbit catalog app)
 
-Hand the Orbit Cloud thread (`6bce92e7-bc39-4ac3-baed-c8c0ff58fff1`) [deploy/mcp/sprawl-mcp.yaml](../deploy/mcp/sprawl-mcp.yaml) with `IMAGE_DIGEST` replaced by `MCP_DIGEST`. Ask it to:
+Hand the Orbit Cloud thread (`6bce92e7-bc39-4ac3-baed-c8c0ff58fff1`) [deploy/mcp/sprawl-mcp.yaml](../deploy/mcp/sprawl-mcp.yaml) with `IMAGE_DIGEST` replaced by `MCP_DIGEST` and `TAILNET_NAME` by the tailnet name. Ask it to:
 
 1. Add the spec as `catalog/apps/sprawl-mcp.yaml` in a reviewed PR. The rehearsal validated it with `orbit-catalog validate` and rendered it with `render`.
 2. Apply the onboarding kit (`orbit-catalog onboard catalog sprawl-mcp`), and the admission policy if `policy.yaml` changed.
@@ -155,7 +156,7 @@ Record the time and result for each row. Never record tokens.
 
 | From | Check | Expected |
 |---|---|---|
-| Tailnet device | `https://sprawl.tailf67d61.ts.net` | Sign-in page with a valid certificate; password + TOTP opens the canvas list |
+| Tailnet device | `https://sprawl.<tailnet>.ts.net` | Sign-in page with a valid certificate; password + TOTP opens the canvas list |
 | Phone off the tailnet | Same URL | Does not resolve or connect |
 | Anywhere | `https://canvas-mcp.karthiksurkanti.in/.well-known/oauth-protected-resource` | JSON: `resource` is the exact `/mcp` URL; one authorization server, `https://auth.karthiksurkanti.in/` |
 | Anywhere | `POST https://canvas-mcp.karthiksurkanti.in/mcp` without a token | 401 with `WWW-Authenticate: Bearer resource_metadata=…` |
@@ -166,7 +167,7 @@ Record the time and result for each row. Never record tokens.
 ## 9. Linking Claude
 
 In Claude, add a **new** custom connector with URL `https://canvas-mcp.karthiksurkanti.in/mcp`.
-- Sign-in and consent happen on `https://auth.tailf67d61.ts.net`, so Tailscale must be on.
+- Sign-in and consent happen on `https://auth.<tailnet>.ts.net`, so Tailscale must be on.
 - Consent names *Sprawl*, with read, write and organize ticked and admin unticked. Tick admin only if you want Claude to delete.
 - Then ask Claude to list your canvases. The audit log in Orbit → Identity shows the consent, with no `resource_defaulted` entry for this connection.
 
@@ -192,7 +193,7 @@ $ kubectl -n sprawl scale deploy/sprawl --replicas=1 && kubectl -n sprawl rollou
 
 1. Ctrl+K → **Back up now**.
 2. Build (§1) and import (§2).
-3. Apply `deploy/api/sprawl.yaml` with the new `API_DIGEST`. `Recreate` means a few seconds of downtime, and the restart signs you out (cookie keys live only in memory, by design).
+3. Apply `deploy/api/sprawl.yaml` with the new `API_DIGEST` (the two commands in §4). `Recreate` means a few seconds of downtime, and the restart signs you out (cookie keys live only in memory, by design).
 4. For the MCP, ask the Orbit thread to release the new digest.
 
 Database migrations run at startup and only ever add. If an upgrade misbehaves, apply the previous digest. If data must go back too, restore (§10).
@@ -227,7 +228,7 @@ GitHub settings (repository `Kar6677thik/Sprawl`):
 |---|---|---|
 | Secret | `KUBE_DEPLOYER_TOKEN` | Token of Secret `sprawl/sprawl-deployer-token` (set from Megatron over stdin) |
 | Secret | `KUBE_CA` | `ca.crt` of the same Secret, base64 |
-| Variable | `MEGATRON_TAILNET_IP` | `100.91.115.46` |
+| Secret | `MEGATRON_TAILNET_IP` | Megatron's tailnet address |
 | Variable | `TS_OIDC_CLIENT_ID`, `TS_OIDC_AUDIENCE` | From the Tailscale trust credential below (identifiers, not secrets) |
 | Variable | `SPRAWL_DEPLOY` | `true` to enable deployment |
 
@@ -251,14 +252,14 @@ The images in GHCR must be **public** (the repository already is). Neither names
 **5 November 2026: API and UI installed.**
 - **Images** (imported with `deploy/import-image.sh`, built from `e69ea1a`): API `ghcr.io/kar6677thik/sprawl@sha256:d049f60ebb98faf79ce39c65223df4fc16d5c540905f1b9980d0c89100f3dd63`, MCP `ghcr.io/kar6677thik/sprawl-mcp@sha256:cb30eaaf8e9381e63faf851de1f159b503a414d404044b464f19f84930182847`.
 - **Namespace `sprawl`:** Service `10.43.0.102`, PVC `sprawl-data` (2 Gi, bound). Secrets `sprawl-owner` (new Sprawl password and TOTP, separate from Orbit's) and `sprawl-device` (hash only). The copies on Megatron were shredded.
-- **Tailnet:** `svc:sprawl` serves `https://sprawl.tailf67d61.ts.net` (valid certificate; sign-in is password + TOTP). The first advertisement needed `tailscale serve drain/advertise svc:sprawl`, and the grant's `src` had to be the real login, not the placeholder.
+- **Tailnet:** `svc:sprawl` serves `https://sprawl.<tailnet>.ts.net` (valid certificate; sign-in is password + TOTP). The first advertisement needed `tailscale serve drain/advertise svc:sprawl`, and the grant's `src` had to be the real login, not the placeholder.
 - **MCP namespace prepared:** the Orbit thread applied the catalog admission policy (the first catalog app on Megatron) and the onboarding kit for `app-sprawl-mcp`. Secret `sprawl-mcp-secrets` (`device-token`) was created there from a shredded file.
 - **Checked from Megatron:** the UI listener answers through the proxy and refuses plain HTTP; the device token works only on 8081.
 - **Moved to GHCR:**
   - The release workflow (`.github/workflows/release.yml`) publishes both images to public GHCR packages with build-provenance attestations.
   - The API runs `ghcr.io/kar6677thik/sprawl@sha256:160abe08cb5b78cdd5d571e12d9dfb079292377850b018881b3ed13520127952`, from `57ca7f3` (run 42003313743), pulled anonymously.
   - orbit-cloud PR #7 now pins `ghcr.io/kar6677thik/sprawl-mcp@sha256:79b0b15e3aee836520a49f8527a32da1c17dd85c71a127211f3710796e5e1ed6`. The Orbit thread verified its attestation independently.
-  - Deployer identity `sprawl-deployer` is applied, and GitHub secrets `KUBE_DEPLOYER_TOKEN` and `KUBE_CA` plus variable `MEGATRON_TAILNET_IP` are set. Automatic deployment is **on** since 5 Nov (`SPRAWL_DEPLOY=true`, Tailscale trust credential with the immutable subject); first run 42015898369 rolled out `sprawl@sha256:9162d2c3…` and applied migration 3. If `kubectl` fails with "certificate signed by unknown authority", `KUBE_CA` is empty or wrong: set it from Megatron over stdin (`kubectl -n sprawl get secret sprawl-deployer-token -o jsonpath='{.data.ca\.crt}'`, already base64) (§13).
+  - Deployer identity `sprawl-deployer` is applied, and GitHub secrets `KUBE_DEPLOYER_TOKEN` and `KUBE_CA` plus `MEGATRON_TAILNET_IP` are set. Automatic deployment is **on** since 5 Nov (`SPRAWL_DEPLOY=true`, Tailscale trust credential with the immutable subject); first run 42015898369 rolled out `sprawl@sha256:9162d2c3…` and applied migration 3. If `kubectl` fails with "certificate signed by unknown authority", `KUBE_CA` is empty or wrong: set it from Megatron over stdin (`kubectl -n sprawl get secret sprawl-deployer-token -o jsonpath='{.data.ca\.crt}'`, already base64) (§13).
 - **MCP released (5 Nov):**
   - The Orbit thread released it from orbit-cloud `50a3d0d` (PR #7) with its bundle flow: Service `sprawl-mcp` at ClusterIP `10.43.48.120:80`, the GHCR image pulled anonymously.
   - Public route: CNAME `canvas-mcp.karthiksurkanti.in` → tunnel `main`. A path-limited rule was inserted above the catch-all 404, with backup `config.yml.pre-sprawl-20261105-151844`. `ingress validate` passed, and `mcp.`/`auth.` routing is unchanged.

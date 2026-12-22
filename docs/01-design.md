@@ -8,7 +8,7 @@ Written 4 November 2026. **Status: M1–M3 built; M4 done on the Orbit side; M5 
 - **Claude never sees pixels.** MCP edits are semantic ("add these cards to region *Consensus*"). The API places every card deterministically, never moves anything you placed by hand, and gives Claude a compact text outline with no coordinates.
 - **Every change is an operation in an append-only log.** One write is one batch, and each batch increments the canvas version. Revert and undo add new batches and never rewrite history.
 - **Three processes in two deployments:**
-  - `Sprawl.Api` serves the SPA, the API and SQLite. It is tailnet-only at `sprawl.tailf67d61.ts.net`, with SQLite on a PVC.
+  - `Sprawl.Api` serves the SPA, the API and SQLite. It is tailnet-only at `sprawl.<tailnet>.ts.net`, with SQLite on a PVC.
   - `Sprawl.Mcp` is stateless and public at `https://canvas-mcp.karthiksurkanti.in/mcp`. It is an OAuth resource server for Orbit Identity and calls the API with its own device token.
 - **The MCP can be an Orbit catalog app, with one exception:** its public tunnel route is operator-managed, as it is for `auth.` ([§10](#10-deployment-topology)).
 - **Two Orbit Identity issues block M4,** and they need an orbit-cloud change ([§11](#11-orbit-identity-change)). Neither blocks M1–M3.
@@ -533,7 +533,7 @@ flowchart LR
 | Secrets only via `secretEnv` | ✓ `Secrets__ApiDeviceToken` from Secret `sprawl-mcp-secrets` |
 | Ingress from the node only | ✓ cloudflared runs on the node |
 | Egress open | ✓ Needed: the Sprawl API in-cluster, plus JWKS from `auth.karthiksurkanti.in` |
-| `route` is tailnet-only (`*.tailf67d61.ts.net`) | ✗ Not used. The **public** route is a cloudflared ingress rule for `canvas-mcp.karthiksurkanti.in` → `http://<catalog Service ClusterIP>:80`, limited to the paths `^/(mcp\|\.well-known/oauth-protected-resource(/mcp)?)$`, everything else 404 |
+| `route` is tailnet-only (`*.<tailnet>.ts.net`) | ✗ Not used. The **public** route is a cloudflared ingress rule for `canvas-mcp.karthiksurkanti.in` → `http://<catalog Service ClusterIP>:80`, limited to the paths `^/(mcp\|\.well-known/oauth-protected-resource(/mcp)?)$`, everything else 404 |
 
 The catalog Service's ClusterIP isn't fixed, but it stays stable while the Service exists, and the `app-deployer` identity can't delete Services. The tunnel rule records it at install, and if it ever changed, the rule fails closed with a 502. Cloudflare settings: no bot challenge or WAF block on this host (Claude's egress is `160.79.104.0/21`). Draft spec:
 
@@ -550,7 +550,7 @@ spec:
     ASPNETCORE_ENVIRONMENT: Production
     Mcp__PublicOrigin: https://canvas-mcp.karthiksurkanti.in
     Mcp__ApiBaseUrl: http://<sprawl Service ClusterIP>:8081
-    Mcp__WebAppUrl: https://sprawl.tailf67d61.ts.net   # optional: url/webUrl in results
+    Mcp__WebAppUrl: https://sprawl.<tailnet>.ts.net   # optional: url/webUrl in results
     OAuth__Authority: https://auth.karthiksurkanti.in/
     OAuth__AuthorizationServers__0: https://auth.karthiksurkanti.in/
     OAuth__Resource: https://canvas-mcp.karthiksurkanti.in/mcp

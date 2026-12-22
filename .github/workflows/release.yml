@@ -149,10 +149,11 @@ jobs:
           oauth-client-id: ${{ vars.TS_OIDC_CLIENT_ID }}
           audience: ${{ vars.TS_OIDC_AUDIENCE }}
           tags: tag:ci-sprawl
-          ping: ${{ vars.MEGATRON_TAILNET_IP }}
+          # The secret wins; the variable is only a fallback.
+          ping: ${{ secrets.MEGATRON_TAILNET_IP || vars.MEGATRON_TAILNET_IP }}
       - name: Roll out the API
         env:
-          SERVER: ${{ vars.MEGATRON_TAILNET_IP }}
+          SERVER: ${{ secrets.MEGATRON_TAILNET_IP || vars.MEGATRON_TAILNET_IP }}
           CA: ${{ secrets.KUBE_CA }}
           TOKEN: ${{ secrets.KUBE_DEPLOYER_TOKEN }}
           IMAGE: ghcr.io/kar6677thik/sprawl@${{ needs.publish.outputs.api }}
