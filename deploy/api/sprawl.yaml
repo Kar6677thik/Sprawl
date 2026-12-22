@@ -1,6 +1,7 @@
-# Sprawl API + UI: tailnet-only at https://sprawl.tailf67d61.ts.net, SQLite on a PVC. Install: docs/02-operations.md.
-# Value to replace before applying (the runbook does it with one command):
+# Sprawl API + UI: tailnet-only at https://sprawl.TAILNET_NAME.ts.net, SQLite on a PVC. Install: docs/02-operations.md.
+# Values to replace before applying (the runbook does it with one command):
 #   IMAGE_DIGEST    the digest you built, imported and smoke-tested
+#   TAILNET_NAME    the tailnet name, without .ts.net (kept out of this public repo)
 # Secrets are provisioned separately and never live in this file:
 #   sprawl-owner    keys "verifier" and "totp"   (Orbit.Credentials format; use credentials separate from Orbit's)
 #   sprawl-device   key  "sha256"                (SHA-256 hex of the MCP device token; the token itself lives only in app-sprawl-mcp)
@@ -75,7 +76,7 @@ spec:
             # tailscale serve, the MCP (by ClusterIP) and kubelet probes all present different Host headers. The app
             # never builds URLs from Host, and unsafe requests must come from PublicOrigin.
             - { name: AllowedHosts, value: "*" }
-            - { name: Api__PublicOrigin, value: "https://sprawl.tailf67d61.ts.net" }
+            - { name: Api__PublicOrigin, value: "https://sprawl.TAILNET_NAME.ts.net" }
             - { name: Api__DevicePort, value: "8081" }
             - { name: Api__DatabasePath, value: /data/sprawl.db }
             # tailscale serve runs on the node and reaches the pod from its cni0 address.
@@ -117,7 +118,7 @@ spec:
 ---
 # A fixed ClusterIP so tailscale serve and the MCP can point at it. 10.43.0.100 is Orbit and 10.43.0.101 is Orbit
 # Identity; re-check before applying: kubectl get svc -A -o wide | grep '10.43.0.10'
-#   :8080 ui      tailscale serve svc:sprawl → https://sprawl.tailf67d61.ts.net (owner cookie only)
+#   :8080 ui      tailscale serve svc:sprawl → https://sprawl.TAILNET_NAME.ts.net (owner cookie only)
 #   :8081 device  the Sprawl MCP pod only (device token only)
 #   :8082 share   cloudflared on the node → the public share host (read-only share links; GET of /s/*, /assets/*, /api/v1/shared/* only)
 apiVersion: v1

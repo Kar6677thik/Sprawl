@@ -1,5 +1,5 @@
 # Orbit catalog spec for Sprawl MCP. Copy to orbit-cloud catalog/apps/sprawl-mcp.yaml in a reviewed PR, with the
-# imported digest (docs/02-operations.md §4). Orbit renders one Deployment + one ClusterIP Service (port 80) in the
+# imported digest and the tailnet name in place of IMAGE_DIGEST and TAILNET_NAME (docs/02-operations.md §5). Orbit renders one Deployment + one ClusterIP Service (port 80) in the
 # Restricted namespace app-sprawl-mcp, ingress from the node only. The public route is a cloudflared rule, not
 # `route:` (catalog routes are tailnet-only).
 apiVersion: orbit.catalog/v1alpha1
@@ -26,7 +26,7 @@ spec:
     MCP__APIBASEURL: http://10.43.0.102:8081
     MCP__ALLOWEDAPIHOSTS__0: 10.43.0.102
     # The web app's origin (tailnet-only). Tool results then carry url/webUrl that open canvases and cards in it.
-    MCP__WEBAPPURL: https://sprawl.tailf67d61.ts.net
+    MCP__WEBAPPURL: https://sprawl.TAILNET_NAME.ts.net
     OAUTH__AUTHORITY: https://auth.karthiksurkanti.in/
     OAUTH__AUTHORIZATIONSERVERS__0: https://auth.karthiksurkanti.in/
     OAUTH__RESOURCE: https://canvas-mcp.karthiksurkanti.in/mcp
